@@ -799,6 +799,17 @@ export function FollowUps({ role }: { role: UserRole }) {
       {loading && <p style={{ fontSize: 13, color: "#6B7280" }}>Loading follow-ups...</p>}
       {error && <p style={{ fontSize: 13, color: "#DC2626" }}>{error}</p>}
 
+      <div
+        className="rounded-xl px-4 py-3"
+        style={{ background: "#FFFBEB", border: "1px solid #FDE68A" }}
+      >
+        <p style={{ fontSize: 13, color: "#92400E", lineHeight: 1.55 }}>
+          Already have a follow-up scheduled for a lead? Use{" "}
+          <strong style={{ fontWeight: 700 }}>Mark as Done</strong> on that row before adding a new
+          follow-up under the same section. Reschedule remains available if you only need a new date or time.
+        </p>
+      </div>
+
       {/* ── Section 1: Today */}
       <SectionCard id="today">
         <SectionHeader title="Today's Follow-ups" count={todays.length} />
@@ -907,6 +918,7 @@ export function FollowUps({ role }: { role: UserRole }) {
         <LogCallModal
           leadId={callLead.id}
           companyName={callLead.company}
+          existingFollowUp
           onClose={() => setCallLead(null)}
           onSave={handleLogCall}
         />

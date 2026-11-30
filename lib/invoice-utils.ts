@@ -126,10 +126,12 @@ export function serializeInvoice(invoice: {
     unitPrice: Decimalish;
     total: Decimalish;
     position: number;
+    isLateFee?: boolean;
   }>;
   payments?: Array<{
     id: string;
     amount: Decimalish;
+    lateFeeAmount?: Decimalish;
     paymentDate: Date;
     paymentMethod?: string | null;
     referenceNumber?: string | null;
@@ -217,10 +219,12 @@ export function serializeInvoice(invoice: {
       unitPrice: money(item.unitPrice),
       total: money(item.total),
       position: item.position,
+      isLateFee: Boolean(item.isLateFee),
     })),
     payments: (invoice.payments ?? []).map((payment) => ({
       id: payment.id,
       amount: money(payment.amount),
+      lateFeeAmount: money(payment.lateFeeAmount ?? 0),
       paymentDate: toDateInput(payment.paymentDate),
       paymentMethod: payment.paymentMethod ?? null,
       referenceNumber: payment.referenceNumber ?? null,

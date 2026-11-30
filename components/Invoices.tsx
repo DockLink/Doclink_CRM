@@ -86,6 +86,8 @@ const TABS: Array<{ id: InvoiceTab; label: string }> = [
   { id: "settings", label: "Settings" },
 ];
 
+const PAGE_SIZE = 25;
+
 const STATUS_STYLE: Record<string, { bg: string; color: string }> = {
   draft: { bg: "#F1F5F9", color: "#64748B" },
   sent: { bg: "#DBEAFE", color: "#1D4ED8" },
@@ -150,10 +152,15 @@ export function Invoices() {
   const [statusFilter, setStatusFilter] = useState("");
   const [yearFilter, setYearFilter] = useState(String(new Date().getFullYear()));
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [processingViewId, setProcessingViewId] = useState<string | null>(null);
   const [dismissingId, setDismissingId] = useState<string | null>(null);
+
+  const needsFullList = activeTab === "recurring" || activeTab === "payments";
 
   const setTab = (tab: InvoiceTab) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -169,6 +176,11 @@ export function Invoices() {
       if (statusFilter) params.set("status", statusFilter);
       if (clientFilter) params.set("invoiceClientId", clientFilter);
       if (query.trim()) params.set("q", query.trim());
+      if (!needsFullList) {
+        params.set("page", String(page));
+        params.set("pageSize", String(PAGE_SIZE));
+        if (yearFilter) params.set("year", yearFilter);
+      }
       const [recurringRes, listRes, reminderRes] = await Promise.all([
         fetch("/api/invoices/recurring/generate", { method: "POST" }),
         fetch(`/api/invoices?${params.toString()}`),
@@ -178,10 +190,22 @@ export function Invoices() {
         const recurringResult = await recurringRes.json() as { error?: string };
         throw new Error(recurringResult.error ?? "Unable to prepare recurring invoice drafts.");
       }
-      const listResult = await listRes.json() as { invoices?: InvoiceListItem[]; kpis?: Kpis; error?: string };
+      const listResult = await listRes.json() as {
+        invoices?: InvoiceListItem[];
+        kpis?: Kpis;
+        error?: string;
+        total?: number;
+        totalPages?: number;
+      };
       const reminderResult = await reminderRes.json() as ReminderSummary & { error?: string };
       if (!listRes.ok) throw new Error(listResult.error ?? "Unable to load invoices.");
+      const nextTotalPages = listResult.totalPages ?? 1;
       setInvoices(listResult.invoices ?? []);
+      setTotal(listResult.total ?? listResult.invoices?.length ?? 0);
+      setTotalPages(nextTotalPages);
+      if (!needsFullList && page > nextTotalPages) {
+        setPage(nextTotalPages);
+      }
       if (listResult.kpis) setKpis(listResult.kpis);
       if (reminderRes.ok) setReminders(reminderResult);
       setError("");
@@ -190,7 +214,11 @@ export function Invoices() {
     } finally {
       setLoading(false);
     }
-  }, [clientFilter, query, statusFilter]);
+  }, [clientFilter, needsFullList, page, query, statusFilter, yearFilter]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [clientFilter]);
 
   useEffect(() => {
     setLoading(true);
@@ -200,15 +228,16 @@ export function Invoices() {
   useEffect(() => onCrmDataChanged(["invoices", "notifications"], () => void load()), [load]);
 
   const years = useMemo(() => {
-    const values = new Set(invoices.map((invoice) => invoice.invoiceDate.slice(0, 4)).filter(Boolean));
-    values.add(String(new Date().getFullYear()));
+    const currentYear = new Date().getFullYear();
+    const values = new Set(
+      Array.from({ length: 10 }, (_, index) => String(currentYear - index)),
+    );
+    if (yearFilter) values.add(yearFilter);
     return [...values].sort((a, b) => Number(b) - Number(a));
-  }, [invoices]);
+  }, [yearFilter]);
 
-  const filteredInvoices = useMemo(() => {
-    if (!yearFilter) return invoices;
-    return invoices.filter((invoice) => invoice.invoiceDate.startsWith(yearFilter));
-  }, [invoices, yearFilter]);
+  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const to = Math.min(page * PAGE_SIZE, total);
 
   const attentionItems = useMemo(() => {
     if (!reminders) return [];
@@ -498,14 +527,20 @@ export function Invoices() {
           <div className="flex items-center gap-3 flex-wrap">
             <input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setPage(1);
+                setQuery(e.target.value);
+              }}
               placeholder="Search invoice # or client"
               className="rounded-lg px-3"
               style={{ height: 36, width: 260, border: "1.5px solid #E3E7EF", fontSize: 13, outline: "none" }}
             />
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setPage(1);
+                setStatusFilter(e.target.value);
+              }}
               className="rounded-lg px-3"
               style={{ height: 36, border: "1.5px solid #E3E7EF", fontSize: 13, background: "#FFFFFF" }}
             >
@@ -518,7 +553,10 @@ export function Invoices() {
             </select>
             <select
               value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
+              onChange={(e) => {
+                setPage(1);
+                setYearFilter(e.target.value);
+              }}
               className="rounded-lg px-3"
               style={{ height: 36, border: "1.5px solid #E3E7EF", fontSize: 13, background: "#FFFFFF" }}
             >
@@ -550,15 +588,15 @@ export function Invoices() {
                 {!loading && error && (
                   <tr><td colSpan={10} style={{ padding: 24, textAlign: "center", color: "#DC2626", fontSize: 13 }}>{error}</td></tr>
                 )}
-                {!loading && !error && filteredInvoices.length === 0 && (
+                {!loading && !error && invoices.length === 0 && (
                   <tr><td colSpan={10} style={{ padding: 24, textAlign: "center", color: "#6B7280", fontSize: 13 }}>No invoices yet.</td></tr>
                 )}
-                {!loading && !error && filteredInvoices.map((invoice, index) => (
+                {!loading && !error && invoices.map((invoice, index) => (
                   <tr
                     key={invoice.id}
                     onClick={() => router.push(`/invoices/${invoice.id}`)}
                     style={{
-                      borderBottom: index < filteredInvoices.length - 1 ? "1px solid #F3F4F6" : "none",
+                      borderBottom: index < invoices.length - 1 ? "1px solid #F3F4F6" : "none",
                       cursor: "pointer",
                     }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = "#E3F7F5"; }}
@@ -602,6 +640,65 @@ export function Invoices() {
                 ))}
               </tbody>
             </table>
+            <div
+              style={{
+                padding: "12px 16px",
+                borderTop: "1px solid #E5E7EB",
+                display: "flex",
+                gap: 8,
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                background: "#FAFAFA",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 13, color: "#374151", fontWeight: 600 }}>
+                  Page {Math.min(page, totalPages)} of {totalPages}
+                </div>
+                <div style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }}>
+                  {loading ? "Refreshing…" : total === 0 ? "No results" : `${from}–${to} of ${total} invoices`}
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  disabled={page <= 1 || loading}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  style={{
+                    height: 34,
+                    padding: "0 12px",
+                    borderRadius: 6,
+                    border: "1px solid #D1D5DB",
+                    background: "#fff",
+                    color: "#111",
+                    fontSize: 13,
+                    cursor: page <= 1 || loading ? "not-allowed" : "pointer",
+                    opacity: page <= 1 || loading ? 0.5 : 1,
+                  }}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages || loading || total === 0}
+                  onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                  style={{
+                    height: 34,
+                    padding: "0 12px",
+                    borderRadius: 6,
+                    border: "1px solid #D1D5DB",
+                    background: "#fff",
+                    color: "#111",
+                    fontSize: 13,
+                    cursor: page >= totalPages || loading || total === 0 ? "not-allowed" : "pointer",
+                    opacity: page >= totalPages || loading || total === 0 ? 0.5 : 1,
+                  }}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
           </div>
         </>
       )}

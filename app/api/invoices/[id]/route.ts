@@ -11,6 +11,7 @@ import {
   toNumber,
   validateDiscountPercent,
 } from "@/lib/invoice-utils";
+import { allocateInvoicePayment, isLateFeeLineItem } from "@/lib/invoice-payment-allocation";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -56,7 +57,10 @@ export async function PATCH(request: Request, { params }: Params) {
   const { id } = await params;
   const existing = await prisma.invoice.findUnique({
     where: { id },
-    include: { lineItems: true },
+    include: {
+      lineItems: { orderBy: { position: "asc" } },
+      payments: { orderBy: { paymentDate: "asc" } },
+    },
   });
   if (!existing) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
 
@@ -121,13 +125,23 @@ export async function PATCH(request: Request, { params }: Params) {
     }
     const paidAt = new Date();
     const outstanding = Math.max(0, toNumber(existing.total) - toNumber(existing.amountPaid));
+    const paymentId = outstanding > 0 ? crypto.randomUUID() : null;
+    const allocation = outstanding > 0
+      ? allocateInvoicePayment({
+          invoiceTotal: existing.total,
+          lineItems: existing.lineItems,
+          priorPayments: existing.payments,
+          paymentAmount: outstanding,
+        })
+      : { baseAmount: 0, lateFeeAmount: 0, baseShareOfInvoice: 0, lateFeeShareOfInvoice: 0 };
     const updated = await prisma.$transaction(async (tx) => {
-      if (outstanding > 0) {
+      if (outstanding > 0 && paymentId) {
         await tx.invoicePayment.create({
           data: {
-            id: crypto.randomUUID(),
+            id: paymentId,
             invoiceId: id,
             amount: outstanding,
+            lateFeeAmount: allocation.lateFeeAmount,
             paymentDate: paidAt,
             daysLate: calculateDaysLate(existing.dueDate, paidAt),
             notes: "Marked paid",
@@ -146,6 +160,23 @@ export async function PATCH(request: Request, { params }: Params) {
         include: invoiceInclude,
       });
     });
+    if (paymentId) {
+      try {
+        const { createLedgerEntryForInvoicePayment } = await import("@/lib/finance-invoice-hook");
+        await createLedgerEntryForInvoicePayment({
+          paymentId,
+          invoiceId: id,
+          invoiceClientId: existing.invoiceClientId,
+          amount: outstanding,
+          lateFeeAmount: allocation.lateFeeAmount,
+          paymentDate: paidAt,
+          createdById: profile.id,
+          notes: "Marked paid",
+        });
+      } catch (error) {
+        console.error("Failed to create ledger entry for mark-paid", error);
+      }
+    }
     return NextResponse.json({ invoice: serializeInvoice(updated) });
   }
 
@@ -196,19 +227,34 @@ export async function PATCH(request: Request, { params }: Params) {
     unitPrice: toNumber(item.unitPrice),
     total: toNumber(item.total),
     position: item.position,
+    isLateFee: isLateFeeLineItem(item),
   }));
 
   if (body.lineItems) {
+    const unmatchedLateFees = existing.lineItems
+      .filter((item) => isLateFeeLineItem(item))
+      .map((item) => ({
+        description: item.description,
+        unitPrice: toNumber(item.unitPrice),
+      }));
     lineItems = body.lineItems
       .map((item, index) => {
         const qty = Math.max(1, Number(item.qty) || 1);
         const unitPrice = toNumber(item.unitPrice);
+        const description = item.description?.trim() ?? "";
+        const lateFeeIndex = unmatchedLateFees.findIndex(
+          (fee) => fee.description === description && fee.unitPrice === unitPrice,
+        );
+        const matchedPriorLateFee = lateFeeIndex >= 0;
+        if (matchedPriorLateFee) unmatchedLateFees.splice(lateFeeIndex, 1);
+        const isLateFee = matchedPriorLateFee || isLateFeeLineItem({ description, isLateFee: false });
         return {
-          description: item.description?.trim() ?? "",
+          description,
           qty,
           unitPrice,
           total: computeLineTotal(qty, unitPrice),
           position: index,
+          isLateFee,
         };
       })
       .filter((item) => item.description);
@@ -241,6 +287,7 @@ export async function PATCH(request: Request, { params }: Params) {
             unitPrice: item.unitPrice,
             total: item.total,
             position: item.position,
+            isLateFee: item.isLateFee,
           })),
         });
       }

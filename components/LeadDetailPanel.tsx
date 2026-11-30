@@ -16,6 +16,7 @@ import { usePipelineStages } from "@/lib/use-pipeline-stages";
 import { clearDraft, readDraft, useFormDraft } from "@/lib/use-form-draft";
 import { LogCallModal, type LogCallForm } from "@/components/LogCallModal";
 import { LostReasonModal, type LostReason } from "@/components/LostReasonModal";
+import { ExistingFollowUpDialog } from "@/components/ExistingFollowUpDialog";
 import { CLOSED_LOST_OUTCOME } from "@/lib/lost-reasons";
 import { notifyCrmDataChanged } from "@/lib/crm-invalidation";
 
@@ -434,7 +435,48 @@ function DetailsTab({
   const [customFieldError, setCustomFieldError] = useState("");
   const [priorityError, setPriorityError] = useState("");
   const [prioritySaving, setPrioritySaving] = useState(false);
+  const [followUpFieldKey, setFollowUpFieldKey] = useState(0);
+  const [proposalFollowUpFieldKey, setProposalFollowUpFieldKey] = useState(0);
+  const [pendingFollowUp, setPendingFollowUp] = useState<{
+    section: "general" | "proposal";
+    date: string;
+    time: string;
+  } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hasGeneralFollowUp = Boolean(lead.followUpDate && lead.followUpTime);
+  const hasProposalFollowUp = Boolean(lead.proposalFollowUpDate && lead.proposalFollowUpTime);
+
+  const requestFollowUpSave = (section: "general" | "proposal", date: string, time: string) => {
+    const clearing = !date && !time;
+    const existing = section === "general" ? hasGeneralFollowUp : hasProposalFollowUp;
+    const unchanged = section === "general"
+      ? date === lead.followUpDate && time === lead.followUpTime
+      : date === lead.proposalFollowUpDate && time === lead.proposalFollowUpTime;
+    if (unchanged) return;
+    // Clearing is the same as marking done — allow without a warning.
+    if (existing && !clearing) {
+      setPendingFollowUp({ section, date, time });
+      return;
+    }
+    if (section === "general") void saveFollowUp(date, time);
+    else void saveProposalFollowUp(date, time);
+  };
+
+  const cancelPendingFollowUp = () => {
+    if (!pendingFollowUp) return;
+    if (pendingFollowUp.section === "general") setFollowUpFieldKey((k) => k + 1);
+    else setProposalFollowUpFieldKey((k) => k + 1);
+    setPendingFollowUp(null);
+  };
+
+  const confirmPendingFollowUp = () => {
+    if (!pendingFollowUp) return;
+    const { section, date, time } = pendingFollowUp;
+    setPendingFollowUp(null);
+    if (section === "general") void saveFollowUp(date, time);
+    else void saveProposalFollowUp(date, time);
+  };
 
   const setCustomFieldValue = (fieldId: string, value: string | boolean) => {
     onLeadChange((prev) => ({
@@ -461,21 +503,48 @@ function DetailsTab({
   const toggleProposalSent = async () => {
     const next = !lead.proposalSent;
     const previousAt = lead.proposalSentAt;
+    const previousActivity = lead.activity;
+    const previousLastContacted = lead.lastContacted;
     setCustomFieldError("");
     onLeadChange((prev) => ({ ...prev, proposalSent: next, proposalSentAt: next ? "Just now" : undefined }));
     try {
       const result = await patchLead(lead.id, { proposalSent: next });
-      onLeadChange((prev) => ({
-        ...prev,
-        proposalSentAt: result.proposalSentDate ? timestampLabel(result.proposalSentDate) : undefined,
-      }));
+      onLeadChange((prev) => {
+        const nextState: LeadDetail = {
+          ...prev,
+          proposalSentAt: result.proposalSentDate ? timestampLabel(result.proposalSentDate) : undefined,
+        };
+        if (result.activity) {
+          const entry: ActivityEntry = {
+            id: result.activity.id,
+            outcome: result.activity.outcome,
+            notes: result.activity.notes,
+            loggedBy: result.activity.loggedBy || "You",
+            timestamp: timestampLabel(result.activity.createdAt),
+            relativeTime: relativeTime(result.activity.createdAt),
+          };
+          nextState.activity = [entry, ...prev.activity];
+          nextState.lastContacted = {
+            outcome: entry.outcome,
+            relativeTime: entry.relativeTime,
+            note: entry.notes,
+          };
+        }
+        return nextState;
+      });
       // Turning the toggle on advances the pipeline stage to "Proposal Sent".
       const proposalStage = stages.find((stage) => stage.name === "Proposal Sent" && stage.active);
       if (next && proposalStage && lead.stage !== proposalStage.name) {
         onStageChange(proposalStage.name);
       }
     } catch (err) {
-      onLeadChange((prev) => ({ ...prev, proposalSent: !next, proposalSentAt: previousAt }));
+      onLeadChange((prev) => ({
+        ...prev,
+        proposalSent: !next,
+        proposalSentAt: previousAt,
+        activity: previousActivity,
+        lastContacted: previousLastContacted,
+      }));
       setCustomFieldError(err instanceof Error ? err.message : "Unable to save changes.");
     }
   };
@@ -527,7 +596,7 @@ function DetailsTab({
     }
   };
 
-  /** Proposal Sent block: own schedule fields + single Proposal Sent activity (date+time only). */
+  /** Custom Fields: proposal follow-up schedule → separate Follow-up Scheduled activity. */
   const saveProposalFollowUp = async (proposalFollowUpDate: string, proposalFollowUpTime: string) => {
     if (
       proposalFollowUpDate === lead.proposalFollowUpDate
@@ -548,43 +617,28 @@ function DetailsTab({
         proposalFollowUpTime: proposalFollowUpTime || null,
       });
 
-      const entries: ActivityEntry[] = [];
-      if (result.followUpActivity) {
-        entries.push({
-          id: result.followUpActivity.id,
-          outcome: result.followUpActivity.outcome,
-          notes: result.followUpActivity.notes,
-          loggedBy: result.followUpActivity.loggedBy || "You",
-          timestamp: timestampLabel(result.followUpActivity.createdAt),
-          relativeTime: relativeTime(result.followUpActivity.createdAt),
-        });
-      }
-      if (result.activity) {
-        entries.push({
-          id: result.activity.id,
-          outcome: result.activity.outcome,
-          notes: result.activity.notes,
-          loggedBy: result.activity.loggedBy || "You",
-          timestamp: timestampLabel(result.activity.createdAt),
-          relativeTime: relativeTime(result.activity.createdAt),
-        });
-      }
-      if (entries.length === 0) return;
+      if (!result.followUpActivity) return;
 
-      onLeadChange((prev) => {
-        const withoutProposal = prev.activity.filter((item) => item.outcome !== "proposal_sent");
-        return {
-          ...prev,
-          proposalFollowUpDate,
-          proposalFollowUpTime,
-          activity: [...entries, ...withoutProposal],
-          lastContacted: {
-            outcome: entries[0].outcome,
-            relativeTime: entries[0].relativeTime,
-            note: entries[0].notes,
-          },
-        };
-      });
+      const entry: ActivityEntry = {
+        id: result.followUpActivity.id,
+        outcome: result.followUpActivity.outcome,
+        notes: result.followUpActivity.notes,
+        loggedBy: result.followUpActivity.loggedBy || "You",
+        timestamp: timestampLabel(result.followUpActivity.createdAt),
+        relativeTime: relativeTime(result.followUpActivity.createdAt),
+      };
+
+      onLeadChange((prev) => ({
+        ...prev,
+        proposalFollowUpDate,
+        proposalFollowUpTime,
+        activity: [entry, ...prev.activity],
+        lastContacted: {
+          outcome: entry.outcome,
+          relativeTime: entry.relativeTime,
+          note: entry.notes,
+        },
+      }));
     } catch (err) {
       onLeadChange((prev) => ({
         ...prev,
@@ -702,9 +756,10 @@ function DetailsTab({
 
             {/* Follow-up date + time */}
             <FollowUpDateTimeFields
+              key={`general-${followUpFieldKey}-${lead.followUpDate}-${lead.followUpTime}`}
               date={lead.followUpDate}
               time={lead.followUpTime}
-              onSave={(date, time) => void saveFollowUp(date, time)}
+              onSave={(date, time) => requestFollowUpSave("general", date, time)}
             />
 
             {/* Priority segmented selector */}
@@ -789,9 +844,10 @@ function DetailsTab({
                 <Toggle on={lead.proposalSent} onClick={() => void toggleProposalSent()} label="Proposal Sent" />
               </CustomFieldRow>
               <FollowUpDateTimeFields
+                key={`proposal-${proposalFollowUpFieldKey}-${lead.proposalFollowUpDate}-${lead.proposalFollowUpTime}`}
                 date={lead.proposalFollowUpDate}
                 time={lead.proposalFollowUpTime}
-                onSave={(date, time) => void saveProposalFollowUp(date, time)}
+                onSave={(date, time) => requestFollowUpSave("proposal", date, time)}
                 compact
               />
             </div>
@@ -860,8 +916,16 @@ function DetailsTab({
         <LogCallModal
           leadId={lead.id}
           companyName={lead.company}
+          existingFollowUp={hasGeneralFollowUp}
           onClose={() => setShowLogModal(false)}
           onSave={handleLogCallSave}
+        />
+      )}
+      {pendingFollowUp && (
+        <ExistingFollowUpDialog
+          sectionLabel={pendingFollowUp.section === "proposal" ? "Custom Fields" : "Quick Actions"}
+          onCancel={cancelPendingFollowUp}
+          onReplace={confirmPendingFollowUp}
         />
       )}
     </div>
@@ -1062,11 +1126,13 @@ function FollowUpDateTimeFields({
   time,
   onSave,
   compact = false,
+  dateLabel,
 }: {
   date: string;
   time: string;
   onSave: (date: string, time: string) => void;
   compact?: boolean;
+  dateLabel?: string;
 }) {
   const [localDate, setLocalDate] = useState(date);
   const [localTime, setLocalTime] = useState(time);
@@ -1110,10 +1176,12 @@ function FollowUpDateTimeFields({
     background: "#FFFFFF",
   };
 
+  const resolvedDateLabel = dateLabel ?? (compact ? "Follow-up date" : "Follow-up Date");
+
   return (
     <div className="flex gap-3">
       <div style={{ flex: 1 }}>
-        <label style={labelStyle}>{compact ? "Follow-up date" : "Follow-up Date"}</label>
+        <label style={labelStyle}>{resolvedDateLabel}</label>
         <input
           type="date"
           value={localDate}
@@ -1127,7 +1195,7 @@ function FollowUpDateTimeFields({
           }}
           className="w-full rounded-lg px-3"
           style={inputStyle}
-          aria-label="Follow-up date"
+          aria-label={resolvedDateLabel}
         />
       </div>
       <div style={{ flex: 1 }}>
@@ -1145,7 +1213,7 @@ function FollowUpDateTimeFields({
           }}
           className="w-full rounded-lg px-3"
           style={inputStyle}
-          aria-label="Follow-up time"
+          aria-label={`${resolvedDateLabel} time`}
         />
       </div>
     </div>

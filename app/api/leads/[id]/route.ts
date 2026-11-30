@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { leadAccessWhere, requireProfile } from "@/lib/api-auth";
 import { formatMonthlyRevenue, parseMonthlyRevenue, parseYesNo } from "@/lib/lead-custom-fields";
-import { formatFollowUpScheduleNote } from "@/lib/lead-ui";
+import { formatFollowUpScheduleNote, formatProposalSentNote } from "@/lib/lead-ui";
 import { ensureStandardCustomFields, standardFieldKey } from "@/lib/standard-custom-fields";
 
 const fieldTypes = {
@@ -212,6 +212,7 @@ export async function PATCH(
     }
     data.priority = body.priority;
   }
+  const turningProposalSentOn = body.proposalSent === true;
   if (typeof body.proposalSent === "boolean") {
     data.proposalSent = body.proposalSent;
     data.proposalSentDate = body.proposalSent ? new Date() : null;
@@ -360,13 +361,41 @@ export async function PATCH(
       }
     }
 
-    // One Proposal Sent activity with date+time only — update in place, drop duplicates.
+    // Custom Fields: Proposal Sent toggle → proposal_sent activity with sent date/time.
+    if (turningProposalSentOn && updated.proposalSentDate) {
+      const notes = formatProposalSentNote(updated.proposalSentDate);
+      const saved = await tx.activity.create({
+        data: {
+          leadId: id,
+          outcome: "proposal_sent",
+          notes,
+          loggedBy: profile.id,
+        },
+        select: {
+          id: true,
+          outcome: true,
+          notes: true,
+          createdAt: true,
+          logger: { select: { name: true } },
+        },
+      });
+      await tx.lead.update({ where: { id }, data: { lastActivityAt: saved.createdAt } });
+      activity = {
+        id: saved.id,
+        outcome: saved.outcome,
+        notes: saved.notes ?? notes,
+        loggedBy: saved.logger.name,
+        createdAt: saved.createdAt,
+      };
+    }
+
+    // Custom Fields: proposal follow-up date/time → separate follow_up_scheduled (do not touch proposal_sent).
     if (touchingProposalFollowUp) {
       const dateStr = dateInput(updated.proposalFollowUpDate);
       const timeStr = timeInput(updated.proposalFollowUpTime);
       if (dateStr && timeStr) {
         const notes = formatFollowUpScheduleNote(dateStr, timeStr) ?? `Follow-up scheduled for ${dateStr} at ${timeStr}`;
-        const followUpSaved = await tx.activity.create({
+        const saved = await tx.activity.create({
           data: {
             leadId: id,
             outcome: "follow_up_scheduled",
@@ -381,56 +410,8 @@ export async function PATCH(
             logger: { select: { name: true } },
           },
         });
+        await tx.lead.update({ where: { id }, data: { lastActivityAt: saved.createdAt } });
         scheduledFollowUp = {
-          id: followUpSaved.id,
-          outcome: followUpSaved.outcome,
-          notes: followUpSaved.notes ?? notes,
-          loggedBy: followUpSaved.logger.name,
-          createdAt: followUpSaved.createdAt,
-        };
-        const now = new Date();
-        const latest = await tx.activity.findFirst({
-          where: { leadId: id, outcome: "proposal_sent" },
-          orderBy: { createdAt: "desc" },
-          select: { id: true },
-        });
-        const saved = latest
-          ? await tx.activity.update({
-              where: { id: latest.id },
-              data: { notes, createdAt: now, loggedBy: profile.id },
-              select: {
-                id: true,
-                outcome: true,
-                notes: true,
-                createdAt: true,
-                logger: { select: { name: true } },
-              },
-            })
-          : await tx.activity.create({
-              data: {
-                leadId: id,
-                outcome: "proposal_sent",
-                notes,
-                loggedBy: profile.id,
-              },
-              select: {
-                id: true,
-                outcome: true,
-                notes: true,
-                createdAt: true,
-                logger: { select: { name: true } },
-              },
-            });
-        if (latest) {
-          await tx.activity.deleteMany({
-            where: { leadId: id, outcome: "proposal_sent", id: { not: latest.id } },
-          });
-        }
-        await tx.lead.update({
-          where: { id },
-          data: { lastActivityAt: now },
-        });
-        activity = {
           id: saved.id,
           outcome: saved.outcome,
           notes: saved.notes ?? notes,

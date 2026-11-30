@@ -12,6 +12,7 @@ import {
   serializeInvoice,
   toNumber,
 } from "@/lib/invoice-utils";
+import { isLateFeeLineItem } from "@/lib/invoice-payment-allocation";
 
 const invoiceInclude = {
   invoiceClient: {
@@ -101,15 +102,21 @@ export async function POST(request: Request) {
     let discountPercent = toNumber(config.discountPercent);
 
     if (previous?.lineItems?.length) {
-      items = previous.lineItems.map((item, index) => ({
-        description: item.description,
-        qty: item.qty,
-        unitPrice: toNumber(item.unitPrice),
-        total: computeLineTotal(item.qty, toNumber(item.unitPrice)),
-        position: index,
-      }));
+      items = previous.lineItems
+        .filter((item) => !isLateFeeLineItem(item))
+        .map((item, index) => ({
+          description: item.description,
+          qty: item.qty,
+          unitPrice: toNumber(item.unitPrice),
+          total: computeLineTotal(item.qty, toNumber(item.unitPrice)),
+          position: index,
+        }));
       discountPercent = toNumber(previous.discountPercent);
     } else {
+      items = [];
+    }
+
+    if (items.length === 0) {
       const templateItems = Array.isArray(config.monthlyItems) ? config.monthlyItems as Array<{
         description?: string;
         qty?: number;
@@ -138,6 +145,7 @@ export async function POST(request: Request) {
           position: 0,
         }];
       }
+      discountPercent = toNumber(config.discountPercent);
     }
 
     if (items.length === 0) {
