@@ -51,6 +51,7 @@ export async function POST(request: Request, { params }: Params) {
     unitPrice: amount,
     total: computeLineTotal(1, amount),
     position: draft.lineItems.length,
+    isLateFee: true,
   };
   const items = [
     ...draft.lineItems.map((item) => ({

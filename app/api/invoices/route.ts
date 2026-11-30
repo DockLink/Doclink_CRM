@@ -42,29 +42,49 @@ export async function GET(request: Request) {
   const status = url.searchParams.get("status");
   const invoiceClientId = url.searchParams.get("invoiceClientId") ?? url.searchParams.get("clientId") ?? url.searchParams.get("leadId");
   const q = url.searchParams.get("q")?.trim();
+  const year = url.searchParams.get("year")?.trim();
+  const paginated = url.searchParams.has("page") || url.searchParams.has("pageSize");
+  const page = Math.max(1, Number(url.searchParams.get("page") || 1) || 1);
+  const requestedPageSize = Number(url.searchParams.get("pageSize") ?? "25");
+  const pageSize = Math.min(100, Math.max(1, Number.isFinite(requestedPageSize) ? requestedPageSize : 25));
 
   const clientScope = invoiceClientId ? { invoiceClientId } : {};
-  const invoices = await prisma.invoice.findMany({
-    where: {
-      ...clientScope,
-      ...(status && ["draft", "sent", "part_paid", "paid", "void"].includes(status)
-        ? { status: status as "draft" | "sent" | "part_paid" | "paid" | "void" }
-        : {}),
-      ...(q
-        ? {
-            OR: [
-              { invoiceNumber: { contains: q, mode: "insensitive" } },
-              { billToCompany: { contains: q, mode: "insensitive" } },
-              { billToName: { contains: q, mode: "insensitive" } },
-              { invoiceClient: { companyName: { contains: q, mode: "insensitive" } } },
-              { invoiceClient: { clientName: { contains: q, mode: "insensitive" } } },
-            ],
-          }
-        : {}),
-    },
-    include: invoiceInclude,
-    orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
-  });
+  const yearNum = year && /^\d{4}$/.test(year) ? Number(year) : null;
+  const where = {
+    ...clientScope,
+    ...(status && ["draft", "sent", "part_paid", "paid", "void"].includes(status)
+      ? { status: status as "draft" | "sent" | "part_paid" | "paid" | "void" }
+      : {}),
+    ...(yearNum
+      ? {
+          invoiceDate: {
+            gte: new Date(Date.UTC(yearNum, 0, 1)),
+            lt: new Date(Date.UTC(yearNum + 1, 0, 1)),
+          },
+        }
+      : {}),
+    ...(q
+      ? {
+          OR: [
+            { invoiceNumber: { contains: q, mode: "insensitive" as const } },
+            { billToCompany: { contains: q, mode: "insensitive" as const } },
+            { billToName: { contains: q, mode: "insensitive" as const } },
+            { invoiceClient: { companyName: { contains: q, mode: "insensitive" as const } } },
+            { invoiceClient: { clientName: { contains: q, mode: "insensitive" as const } } },
+          ],
+        }
+      : {}),
+  };
+
+  const [total, invoices] = await Promise.all([
+    paginated ? prisma.invoice.count({ where }) : Promise.resolve(0),
+    prisma.invoice.findMany({
+      where,
+      include: invoiceInclude,
+      orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
+      ...(paginated ? { skip: (page - 1) * pageSize, take: pageSize } : {}),
+    }),
+  ]);
 
   const today = new Date();
   const todayUtc = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
@@ -104,6 +124,14 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     invoices: invoices.map(serializeInvoice),
+    ...(paginated
+      ? {
+          page,
+          pageSize,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / pageSize)),
+        }
+      : {}),
     kpis: {
       draft,
       sent,

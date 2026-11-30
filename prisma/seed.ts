@@ -93,6 +93,63 @@ async function main() {
   });
 
   console.log(`Superadmin created: ${user.email} (${user.id})`);
+
+  const openingDate = new Date(Date.UTC(2024, 0, 1));
+  for (const account of [
+    { code: "hnb_savings", name: "HNB Savings" },
+    { code: "hnb_current", name: "HNB Current" },
+    { code: "boc", name: "BOC" },
+  ]) {
+    await prisma.ledgerAccount.upsert({
+      where: { code: account.code },
+      update: { name: account.name, isActive: true },
+      create: {
+        id: crypto.randomUUID(),
+        code: account.code,
+        name: account.name,
+        openingBalance: 0,
+        openingDate,
+        currency: "LKR",
+      },
+    });
+  }
+
+  const categories: Array<{ name: string; kind: "income" | "expense"; systemKey?: string }> = [
+    { name: "Client payment", kind: "income" },
+    { name: "Other income", kind: "income" },
+    { name: "Late fee", kind: "income", systemKey: "late_fee" },
+    { name: "Refund", kind: "expense", systemKey: "refund" },
+    { name: "Office", kind: "expense" },
+    { name: "Software", kind: "expense" },
+    { name: "Travel", kind: "expense" },
+    { name: "Contractor", kind: "expense" },
+    { name: "Bank charges", kind: "expense" },
+    { name: "Transfer out", kind: "expense", systemKey: "transfer_out" },
+    { name: "Transfer in", kind: "income", systemKey: "transfer_in" },
+  ];
+  for (const cat of categories) {
+    if (cat.systemKey) {
+      await prisma.ledgerCategory.upsert({
+        where: { systemKey: cat.systemKey },
+        update: { name: cat.name, kind: cat.kind, isSystem: true, isActive: true },
+        create: {
+          id: crypto.randomUUID(),
+          name: cat.name,
+          kind: cat.kind,
+          isSystem: true,
+          systemKey: cat.systemKey,
+        },
+      });
+    } else {
+      const existingCat = await prisma.ledgerCategory.findFirst({ where: { kind: cat.kind, name: cat.name } });
+      if (!existingCat) {
+        await prisma.ledgerCategory.create({
+          data: { id: crypto.randomUUID(), name: cat.name, kind: cat.kind },
+        });
+      }
+    }
+  }
+  console.log("Finance ledger defaults seeded");
 }
 
 main()

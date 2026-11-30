@@ -97,6 +97,16 @@ function InvoiceIcon({ active }: { active?: boolean }) {
     </svg>
   );
 }
+function FinanceIcon({ active }: { active?: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ color: active ? "#0E7A70" : "#6B7280" }}>
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <path d="M2 10h20" />
+      <path d="M6 15h2" />
+      <path d="M12 15h6" />
+    </svg>
+  );
+}
 function ChevronDownIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" style={{ color: "#6B7280" }}>
@@ -194,6 +204,12 @@ function Sidebar({ role, name, onSignOut }: { role: UserRole; name: string; onSi
     page === "add-lead" ||
     page === "bulk-import";
   const isInvoices = page === "invoices" || page === "invoice-detail" || page === "invoice-new";
+  const isFinance =
+    page === "finance" ||
+    page === "finance-import" ||
+    page === "finance-reconcile" ||
+    page === "finance-expected" ||
+    page === "finance-settings";
 
   return (
     <aside
@@ -276,6 +292,14 @@ function Sidebar({ role, name, onSignOut }: { role: UserRole; name: string; onSi
                 icon={<InvoiceIcon active={isInvoices} />}
                 active={isInvoices}
                 href={PAGE_ROUTES.invoices}
+              />
+            )}
+            {role === "superadmin" && (
+              <NavItem
+                label="Finance"
+                icon={<FinanceIcon active={isFinance} />}
+                active={isFinance}
+                href={PAGE_ROUTES.finance}
               />
             )}
             {role === "superadmin" && (

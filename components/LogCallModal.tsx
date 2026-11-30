@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { readDraft, useFormDraft } from "@/lib/use-form-draft";
+import { ExistingFollowUpDialog } from "@/components/ExistingFollowUpDialog";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -204,6 +205,8 @@ interface LogCallModalProps {
   leadId?: string;
   companyName?: string;
   initialOutcome?: Outcome;
+  /** True when this lead already has a general follow-up scheduled. */
+  existingFollowUp?: boolean;
   onClose?: () => void;
   onSave?: (data: LogCallForm) => void | Promise<void>;
 }
@@ -216,6 +219,7 @@ export function LogCallModal({
   leadId,
   companyName = "Meridian Corp",
   initialOutcome = null,
+  existingFollowUp = false,
   onClose,
   onSave,
 }: LogCallModalProps) {
@@ -231,21 +235,22 @@ export function LogCallModal({
   const [submitted, setSubmitted] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [showExistingFollowUpDialog, setShowExistingFollowUpDialog] = useState(false);
 
   // Show optional follow-up for any selected outcome
   const showFollowUp = Boolean(form.outcome);
   const outcomeError = submitted && !form.outcome;
+  const schedulingOverExisting = existingFollowUp && Boolean(form.followUpDate);
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === "Escape" && onClose) onClose(); };
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !showExistingFollowUpDialog && onClose) onClose();
+    };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [onClose]);
+  }, [onClose, showExistingFollowUpDialog]);
 
-  const handleSave = async () => {
-    setSubmitted(true);
-    setSaveError("");
-    if (!form.outcome) return;
+  const persist = async () => {
     setSaving(true);
     try {
       await onSave?.(form);
@@ -256,6 +261,17 @@ export function LogCallModal({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = async () => {
+    setSubmitted(true);
+    setSaveError("");
+    if (!form.outcome) return;
+    if (schedulingOverExisting) {
+      setShowExistingFollowUpDialog(true);
+      return;
+    }
+    await persist();
   };
 
   return (
@@ -379,6 +395,11 @@ export function LogCallModal({
                 <p style={{ fontSize: 11, color: "#0E7A70", opacity: 0.8, marginTop: 2 }}>
                   Optional — leave blank if not needed
                 </p>
+                {existingFollowUp && (
+                  <p style={{ fontSize: 11, color: "#B45309", marginTop: 6, lineHeight: 1.45 }}>
+                    A follow-up already exists. Mark it as Done on the Follow-ups tab before scheduling a new one, or replace it when saving.
+                  </p>
+                )}
               </div>
 
               <div className="flex gap-3">
@@ -448,6 +469,17 @@ export function LogCallModal({
           to   { opacity: 1; transform: translateY(0); }
         }
       `}</style>
+
+      {showExistingFollowUpDialog && (
+        <ExistingFollowUpDialog
+          sectionLabel="Quick Actions"
+          onCancel={() => setShowExistingFollowUpDialog(false)}
+          onReplace={() => {
+            setShowExistingFollowUpDialog(false);
+            void persist();
+          }}
+        />
+      )}
     </div>
   );
 }

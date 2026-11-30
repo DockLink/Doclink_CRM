@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit, requireInvoiceAccess, requireProfile } from "@/lib/api-auth";
 import { calculateDaysLate, serializeInvoice, toNumber } from "@/lib/invoice-utils";
+import { allocateInvoicePayment } from "@/lib/invoice-payment-allocation";
+import { createLedgerEntryForInvoicePayment } from "@/lib/finance-invoice-hook";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -45,7 +47,13 @@ export async function POST(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Invalid payment date" }, { status: 400 });
   }
 
-  const invoice = await prisma.invoice.findUnique({ where: { id }, include: { payments: true } });
+  const invoice = await prisma.invoice.findUnique({
+    where: { id },
+    include: {
+      payments: true,
+      lineItems: { orderBy: { position: "asc" } },
+    },
+  });
   if (!invoice) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   if (invoice.status === "draft" || invoice.status === "void") {
     return NextResponse.json({ error: "Only sent invoices can receive payments" }, { status: 400 });
@@ -56,19 +64,29 @@ export async function POST(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Payment cannot exceed the invoice outstanding amount" }, { status: 400 });
   }
 
+  const allocation = allocateInvoicePayment({
+    invoiceTotal: invoice.total,
+    lineItems: invoice.lineItems,
+    priorPayments: invoice.payments,
+    paymentAmount: amount,
+  });
+
+  const paymentId = crypto.randomUUID();
+  const paymentNotes = body.notes?.trim() || (nextPaid >= toNumber(invoice.total) ? "Payment" : "partial payment");
   const updated = await prisma.$transaction(async (tx) => {
     const daysLate = calculateDaysLate(invoice.dueDate, paymentDate);
     const fullyPaid = nextPaid >= toNumber(invoice.total);
     await tx.invoicePayment.create({
       data: {
-        id: crypto.randomUUID(),
+        id: paymentId,
         invoiceId: id,
         amount,
+        lateFeeAmount: allocation.lateFeeAmount,
         paymentDate,
         paymentMethod: body.paymentMethod?.trim() || null,
         referenceNumber: body.referenceNumber?.trim() || null,
         daysLate,
-        notes: body.notes?.trim() || (fullyPaid ? "Payment" : "partial payment"),
+        notes: paymentNotes,
         createdById: profile.id,
       },
     });
@@ -83,6 +101,21 @@ export async function POST(request: Request, { params }: Params) {
       include: invoiceInclude,
     });
   });
+
+  try {
+    await createLedgerEntryForInvoicePayment({
+      paymentId,
+      invoiceId: id,
+      invoiceClientId: invoice.invoiceClientId,
+      amount,
+      lateFeeAmount: allocation.lateFeeAmount,
+      paymentDate,
+      createdById: profile.id,
+      notes: paymentNotes,
+    });
+  } catch (error) {
+    console.error("Failed to create ledger entry for invoice payment", error);
+  }
 
   return NextResponse.json({ invoice: serializeInvoice(updated) }, { status: 201 });
 }

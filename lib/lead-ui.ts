@@ -73,15 +73,30 @@ export function displayDate(date: string | null) {
   return new Date(date).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
 
-/** Formats YYYY-MM-DD (+ optional HH:MM) into a Last Contacted / activity note line. */
-export function formatFollowUpScheduleNote(followUpDate: string, followUpTime?: string): string | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(followUpDate.trim());
+function formatDateTimeNote(
+  prefix: string,
+  dateValue: string,
+  timeValue?: string,
+): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue.trim());
   if (!match) return null;
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   const dateLabel = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  const time = followUpTime?.trim();
-  if (time) return `Follow-up scheduled for ${dateLabel} at ${time}`;
-  return `Follow-up scheduled for ${dateLabel}`;
+  const time = timeValue?.trim();
+  if (time) return `${prefix} ${dateLabel} at ${time}`;
+  return `${prefix} ${dateLabel}`;
+}
+
+/** Formats YYYY-MM-DD (+ optional HH:MM) into a Last Contacted / activity note line. */
+export function formatFollowUpScheduleNote(followUpDate: string, followUpTime?: string): string | null {
+  return formatDateTimeNote("Follow-up scheduled for", followUpDate, followUpTime);
+}
+
+/** Formats when a proposal was sent (Activity Log — not a follow-up schedule). */
+export function formatProposalSentNote(sentAt: Date): string {
+  const dateLabel = sentAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const timeLabel = sentAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return `Proposal sent on ${dateLabel} at ${timeLabel}`;
 }
 
 export function displayTime(date: string | null) {
@@ -94,8 +109,8 @@ export type FollowUpSides = {
   followUpDate: Date | string | null;
   followUpTime: Date | string | null;
   followUpUpdatedAt?: Date | string | null;
-  proposalFollowUpDate: Date | string | null;
-  proposalFollowUpTime: Date | string | null;
+  proposalFollowUpDate?: Date | string | null;
+  proposalFollowUpTime?: Date | string | null;
   proposalFollowUpUpdatedAt?: Date | string | null;
 };
 
@@ -128,11 +143,11 @@ function followUpCandidates(lead: FollowUpSides): FollowUpCandidate[] {
       updatedAt: toMs(lead.followUpUpdatedAt),
     });
   }
-  const proposalDate = toIso(lead.proposalFollowUpDate);
+  const proposalDate = toIso(lead.proposalFollowUpDate ?? null);
   if (proposalDate) {
     candidates.push({
       date: proposalDate,
-      time: toIso(lead.proposalFollowUpTime),
+      time: toIso(lead.proposalFollowUpTime ?? null),
       updatedAt: toMs(lead.proposalFollowUpUpdatedAt),
     });
   }

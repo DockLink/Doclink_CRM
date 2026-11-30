@@ -70,6 +70,44 @@ enum InvoiceNotificationType {
   recurring_draft_failed
 }
 
+enum LedgerEntryType {
+  income
+  expense
+  transfer
+}
+
+enum LedgerCategoryKind {
+  income
+  expense
+}
+
+enum LedgerPartyKind {
+  employee
+  contractor
+  vendor
+}
+
+enum LedgerPartySource {
+  invoice_client
+  ledger_party
+}
+
+enum LedgerReimbursementStatus {
+  owed
+  reimbursed
+}
+
+enum LedgerHistoryAction {
+  create
+  update
+  void
+  bulk_update
+  import
+  import_undo
+  reconcile
+  unreconcile
+}
+
 // ─────────────────────────────────────────────
 // Users  (SRS Section 4, 14)
 // ─────────────────────────────────────────────
@@ -91,6 +129,15 @@ model User {
   createdInvoices       Invoice[]                @relation("CreatedInvoices")
   invoicePayments       InvoicePayment[]
   invoiceNotifications  InvoiceNotification[]    @relation("InvoiceNotificationActor")
+  ledgerEntriesCreated  LedgerEntry[]            @relation("LedgerEntryCreator")
+  ledgerEntriesVoided   LedgerEntry[]            @relation("LedgerEntryVoider")
+  ledgerEntryHistory    LedgerEntryHistory[]     @relation("LedgerHistoryActor")
+  ledgerSavedFilters    LedgerSavedFilter[]
+  ledgerImportBatches   LedgerImportBatch[]
+  ledgerImportMappings  LedgerImportMapping[]
+  ledgerMonthLocks      LedgerMonthLock[]        @relation("LedgerMonthLocker")
+  ledgerMonthUnlocks    LedgerMonthLock[]        @relation("LedgerMonthUnlocker")
+  ledgerPartiesCreated  LedgerParty[]            @relation("LedgerPartyCreator")
 
   @@map("users")
 }
@@ -299,6 +346,8 @@ model InvoiceClient {
   invoices        Invoice[]
   recurringConfig RecurringInvoiceConfig?
   notifications   InvoiceNotification[]
+  ledgerEntriesAsParty   LedgerEntry[]    @relation("LedgerEntryInvoiceClient")
+  ledgerEntriesRelated   LedgerEntry[]    @relation("LedgerEntryRelatedClient")
 
   @@index([companyName])
   @@index([clientType])
@@ -370,6 +419,7 @@ model Invoice {
   lineItems     InvoiceLineItem[]
   payments      InvoicePayment[]
   notifications InvoiceNotification[]
+  ledgerEntries LedgerEntry[]
 
   @@index([status, dueDate])
   @@index([invoiceClientId])
@@ -382,6 +432,7 @@ model InvoicePayment {
   id              String   @id @default(uuid()) @db.Uuid
   invoiceId       String   @map("invoice_id") @db.Uuid
   amount          Decimal  @db.Decimal(14, 2)
+  lateFeeAmount   Decimal  @default(0) @map("late_fee_amount") @db.Decimal(14, 2)
   paymentDate     DateTime @map("payment_date") @db.Date
   paymentMethod   String?  @map("payment_method")
   referenceNumber String?  @map("reference_number")
@@ -390,8 +441,9 @@ model InvoicePayment {
   createdById     String   @map("created_by_id") @db.Uuid
   createdAt       DateTime @default(now()) @map("created_at")
 
-  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  createdBy User    @relation(fields: [createdById], references: [id])
+  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation(fields: [createdById], references: [id])
+  ledgerEntry  LedgerEntry?
 
   @@index([invoiceId, paymentDate])
   @@map("invoice_payments")
@@ -405,6 +457,7 @@ model InvoiceLineItem {
   unitPrice   Decimal @map("unit_price") @db.Decimal(14, 2)
   total       Decimal @db.Decimal(14, 2)
   position    Int     @default(0)
+  isLateFee   Boolean @default(false) @map("is_late_fee")
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
@@ -430,4 +483,199 @@ model InvoiceNotification {
 
   @@index([isRead, createdAt])
   @@map("invoice_notifications")
+}
+
+// ---------------------------------------------
+// Finance Ledger
+// ---------------------------------------------
+
+model LedgerAccount {
+  id             String   @id @default(uuid()) @db.Uuid
+  code           String   @unique
+  name           String
+  openingBalance Decimal  @default(0) @map("opening_balance") @db.Decimal(14, 2)
+  openingDate    DateTime @map("opening_date") @db.Date
+  currency       String   @default("LKR")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  entries    LedgerEntry[]
+  monthLocks LedgerMonthLock[]
+
+  @@map("ledger_accounts")
+}
+
+model LedgerCategory {
+  id         String             @id @default(uuid()) @db.Uuid
+  name       String
+  kind       LedgerCategoryKind
+  isSystem   Boolean            @default(false) @map("is_system")
+  systemKey  String?            @unique @map("system_key")
+  isActive   Boolean            @default(true) @map("is_active")
+  createdAt  DateTime           @default(now()) @map("created_at")
+  updatedAt  DateTime           @updatedAt @map("updated_at")
+
+  entries LedgerEntry[]
+
+  @@unique([kind, name])
+  @@map("ledger_categories")
+}
+
+model LedgerParty {
+  id          String          @id @default(uuid()) @db.Uuid
+  name        String
+  kind        LedgerPartyKind
+  isActive    Boolean         @default(true) @map("is_active")
+  createdById String?         @map("created_by_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  createdBy User?         @relation("LedgerPartyCreator", fields: [createdById], references: [id])
+  entries   LedgerEntry[]
+
+  @@index([name])
+  @@index([kind, isActive])
+  @@map("ledger_parties")
+}
+
+model LedgerEntry {
+  id                     String                     @id @default(uuid()) @db.Uuid
+  date                   DateTime                   @db.Date
+  accountId              String                     @map("account_id") @db.Uuid
+  type                   LedgerEntryType
+  categoryId             String                     @map("category_id") @db.Uuid
+  partySource            LedgerPartySource?         @map("party_source")
+  invoiceClientId        String?                    @map("invoice_client_id") @db.Uuid
+  ledgerPartyId          String?                    @map("ledger_party_id") @db.Uuid
+  contactPerson          String?                    @map("contact_person")
+  description            String?
+  amount                 Decimal                    @db.Decimal(14, 2)
+  lateFeeAmount          Decimal                    @default(0) @map("late_fee_amount") @db.Decimal(14, 2)
+  currency               String                     @default("LKR")
+  recurring              Boolean                    @default(false)
+  invoiceId              String?                    @map("invoice_id") @db.Uuid
+  invoicePaymentId       String?                    @unique @map("invoice_payment_id") @db.Uuid
+  relatedInvoiceClientId String?                    @map("related_invoice_client_id") @db.Uuid
+  projectLabel           String?                    @map("project_label")
+  receiptPath            String?                    @map("receipt_path")
+  paidPersonally         Boolean                    @default(false) @map("paid_personally")
+  reimbursementStatus    LedgerReimbursementStatus? @map("reimbursement_status")
+  reimbursedAt           DateTime?                  @map("reimbursed_at") @db.Date
+  reconciled             Boolean                    @default(false)
+  voided                 Boolean                    @default(false)
+  voidedAt               DateTime?                  @map("voided_at")
+  voidedById             String?                    @map("voided_by_id") @db.Uuid
+  transferGroupId        String?                    @map("transfer_group_id") @db.Uuid
+  transferCounterpartId  String?                    @unique @map("transfer_counterpart_id") @db.Uuid
+  refundOfEntryId        String?                    @map("refund_of_entry_id") @db.Uuid
+  importBatchId          String?                    @map("import_batch_id") @db.Uuid
+  createdById            String                     @map("created_by_id") @db.Uuid
+  createdAt              DateTime                   @default(now()) @map("created_at")
+  updatedAt              DateTime                   @updatedAt @map("updated_at")
+
+  account              LedgerAccount    @relation(fields: [accountId], references: [id])
+  category             LedgerCategory   @relation(fields: [categoryId], references: [id])
+  invoiceClient        InvoiceClient?   @relation("LedgerEntryInvoiceClient", fields: [invoiceClientId], references: [id])
+  ledgerParty          LedgerParty?     @relation(fields: [ledgerPartyId], references: [id])
+  relatedInvoiceClient InvoiceClient?   @relation("LedgerEntryRelatedClient", fields: [relatedInvoiceClientId], references: [id])
+  invoice              Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  invoicePayment       InvoicePayment?  @relation(fields: [invoicePaymentId], references: [id], onDelete: SetNull)
+  voidedBy             User?            @relation("LedgerEntryVoider", fields: [voidedById], references: [id])
+  createdBy            User             @relation("LedgerEntryCreator", fields: [createdById], references: [id])
+  importBatch          LedgerImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  transferCounterpart  LedgerEntry?     @relation("LedgerTransferPair", fields: [transferCounterpartId], references: [id])
+  transferPairOf       LedgerEntry?     @relation("LedgerTransferPair")
+  refundOf             LedgerEntry?     @relation("LedgerRefund", fields: [refundOfEntryId], references: [id])
+  refunds              LedgerEntry[]    @relation("LedgerRefund")
+  history              LedgerEntryHistory[]
+
+  @@index([date])
+  @@index([accountId, date])
+  @@index([type, date])
+  @@index([importBatchId])
+  @@index([voided, date])
+  @@index([reconciled, accountId])
+  @@index([date, amount, description])
+  @@index([recurring, voided])
+  @@index([paidPersonally, reimbursementStatus])
+  @@map("ledger_entries")
+}
+
+model LedgerEntryHistory {
+  id        String              @id @default(uuid()) @db.Uuid
+  entryId   String              @map("entry_id") @db.Uuid
+  actorId   String              @map("actor_id") @db.Uuid
+  action    LedgerHistoryAction
+  before    Json?
+  after     Json?
+  changedAt DateTime            @default(now()) @map("changed_at")
+
+  entry LedgerEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  actor User        @relation("LedgerHistoryActor", fields: [actorId], references: [id])
+
+  @@index([entryId, changedAt])
+  @@map("ledger_entry_history")
+}
+
+model LedgerSavedFilter {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  filter    Json
+  ownerId   String   @map("owner_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@map("ledger_saved_filters")
+}
+
+model LedgerImportBatch {
+  id         String    @id @default(uuid()) @db.Uuid
+  filename   String
+  mapping    Json
+  summary    Json?
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at")
+  undoneAt   DateTime? @map("undone_at")
+
+  createdBy User          @relation(fields: [createdById], references: [id])
+  entries   LedgerEntry[]
+
+  @@index([createdAt])
+  @@map("ledger_import_batches")
+}
+
+model LedgerImportMapping {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  mapping   Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId])
+  @@map("ledger_import_mappings")
+}
+
+model LedgerMonthLock {
+  id           String    @id @default(uuid()) @db.Uuid
+  yearMonth    String    @map("year_month")
+  accountId    String?   @map("account_id") @db.Uuid
+  lockedAt     DateTime  @default(now()) @map("locked_at")
+  lockedById   String    @map("locked_by_id") @db.Uuid
+  unlockReason String?   @map("unlock_reason") @db.Text
+  unlockedAt   DateTime? @map("unlocked_at")
+  unlockedById String?   @map("unlocked_by_id") @db.Uuid
+
+  account    LedgerAccount? @relation(fields: [accountId], references: [id])
+  lockedBy   User           @relation("LedgerMonthLocker", fields: [lockedById], references: [id])
+  unlockedBy User?          @relation("LedgerMonthUnlocker", fields: [unlockedById], references: [id])
+
+  @@unique([yearMonth, accountId])
+  @@index([yearMonth])
+  @@map("ledger_month_locks")
 }

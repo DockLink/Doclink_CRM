@@ -51,6 +51,11 @@ export function requireInvoiceAccess(profile: { role: string; canAccessInvoices?
     : NextResponse.json({ error: "Forbidden" }, { status: 403 });
 }
 
+/** Finance ledger is Super Admin only. */
+export function requireFinanceAccess(profile: { role: string }) {
+  return requireRole(profile, "superadmin");
+}
+
 export function leadAccessWhere(profile: { id: string; role: string }) {
   // Both authenticated CRM roles have company-wide read access. Mutation
   // endpoints still enforce their separate superadmin-only authorization rules.
