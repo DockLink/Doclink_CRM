@@ -10,7 +10,7 @@ import {
   type RevenueCurrency,
   type StandardFieldKey,
 } from "@/lib/lead-custom-fields";
-import { assigneeColor, formatFollowUpScheduleNote, initials, priorityForStage } from "@/lib/lead-ui";
+import { assigneeColor, formatFollowUpScheduleNote, initials, parseActivityNotes, priorityForStage } from "@/lib/lead-ui";
 import { nextStageName, stageColor, type PipelineStage } from "@/lib/pipeline-stages";
 import { usePipelineStages } from "@/lib/use-pipeline-stages";
 import { clearDraft, readDraft, useFormDraft } from "@/lib/use-form-draft";
@@ -33,6 +33,7 @@ type CallOutcome =
   | "proposal_sent"
   | "follow_up_scheduled"
   | "meeting_set"
+  | "portfolio_sent"
   | typeof CLOSED_LOST_OUTCOME;
 
 interface ActivityEntry {
@@ -74,7 +75,7 @@ interface LeadDetail {
   proposalFollowUpTime: string;
   notes: string;
   customFields: CustomField[];
-  lastContacted: { outcome: string; relativeTime: string; note: string } | null;
+  lastContacted: { id: string; outcome: string; relativeTime: string; note: string } | null;
   activity: ActivityEntry[];
   lostReason?: LostReason;
 }
@@ -127,6 +128,7 @@ const OUTCOME_META: Record<CallOutcome, { label: string; bg: string; color: stri
   proposal_sent:      { label: "Proposal Sent",       bg: "#EDE9FE", color: "#7C3AED" },
   follow_up_scheduled:{ label: "Follow-up Scheduled", bg: "#DBEAFE", color: "#2563EB" },
   meeting_set:        { label: "Meeting Set",          bg: "#FEF9C3", color: "#B45309" },
+  portfolio_sent:     { label: "Portfolio Sent",      bg: "#EDE9FE", color: "#8B5CF6" },
   closed_lost:        { label: "Closed Lost",          bg: "#FEE2E2", color: "#B91C1C" },
 };
 
@@ -221,10 +223,95 @@ function toLeadDetail(lead: ApiLeadDetail): LeadDetail {
     notes: lead.notes,
     customFields: lead.customFields,
     lastContacted: latest
-      ? { outcome: latest.outcome, relativeTime: latest.relativeTime, note: latest.notes }
+      ? { id: latest.id, outcome: latest.outcome, relativeTime: latest.relativeTime, note: latest.notes }
       : null,
     activity,
     lostReason: lead.lostReason ?? undefined,
+  };
+}
+
+function buildLogCallInitialValues(notes: string, outcome: string): Partial<LogCallForm> {
+  const parsed = parseActivityNotes(notes);
+  return {
+    outcome: (outcome || null) as LogCallForm["outcome"],
+    notes: parsed.userNotes,
+    followUpDate: parsed.followUpDate,
+    followUpTime: parsed.followUpTime,
+  };
+}
+
+async function patchActivityEntry(
+  activityId: string,
+  previousNotes: string,
+  data: LogCallForm,
+  options?: { syncLeadFollowUp?: boolean },
+) {
+  if (!data.outcome) throw new Error("Outcome is required.");
+  const notes = buildActivityNotes(data.notes, data.followUpDate, data.followUpTime);
+  const initial = parseActivityNotes(previousNotes);
+  const scheduleChanged =
+    data.followUpDate !== initial.followUpDate
+    || data.followUpTime !== initial.followUpTime;
+  const syncLeadFollowUp = Boolean(options?.syncLeadFollowUp && scheduleChanged);
+
+  const response = await fetch("/api/activities", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: activityId,
+      outcome: data.outcome,
+      notes,
+      ...(syncLeadFollowUp
+        ? { followUpDate: data.followUpDate, followUpTime: data.followUpTime }
+        : {}),
+    }),
+  });
+  const result = await response.json().catch(() => ({})) as {
+    id?: string;
+    error?: string;
+  };
+  if (!response.ok || !result.id) throw new Error(result.error ?? "Unable to update this call.");
+
+  return {
+    notes,
+    outcome: data.outcome,
+    scheduleChanged: syncLeadFollowUp,
+    followUpDate: data.followUpDate,
+    followUpTime: data.followUpTime,
+  };
+}
+
+function applyActivityEdit(
+  prev: LeadDetail,
+  activityId: string,
+  update: {
+    notes: string;
+    outcome: string;
+    scheduleChanged: boolean;
+    followUpDate: string;
+    followUpTime: string;
+  },
+): LeadDetail {
+  const activity = prev.activity.map((entry) => (
+    entry.id === activityId
+      ? { ...entry, outcome: update.outcome, notes: update.notes }
+      : entry
+  ));
+  const latest = activity[0];
+  return {
+    ...prev,
+    activity,
+    lastContacted: latest
+      ? {
+          id: latest.id,
+          outcome: latest.outcome,
+          relativeTime: latest.relativeTime,
+          note: latest.notes,
+        }
+      : null,
+    ...(update.scheduleChanged
+      ? { followUpDate: update.followUpDate, followUpTime: update.followUpTime }
+      : {}),
   };
 }
 
@@ -432,6 +519,7 @@ function DetailsTab({
   const [notesStatus, setNotesStatus] = useState<"idle" | "saved" | "error">("idle");
   const latestNotes = useRef(notes);
   const [showLogModal, setShowLogModal] = useState(false);
+  const [editingActivity, setEditingActivity] = useState<ActivityEntry | null>(null);
   const [customFieldError, setCustomFieldError] = useState("");
   const [priorityError, setPriorityError] = useState("");
   const [prioritySaving, setPrioritySaving] = useState(false);
@@ -525,6 +613,7 @@ function DetailsTab({
           };
           nextState.activity = [entry, ...prev.activity];
           nextState.lastContacted = {
+            id: entry.id,
             outcome: entry.outcome,
             relativeTime: entry.relativeTime,
             note: entry.notes,
@@ -571,7 +660,12 @@ function DetailsTab({
         onLeadChange((prev) => ({
           ...prev,
           activity: [entry, ...prev.activity],
-          lastContacted: { outcome: entry.outcome, relativeTime: entry.relativeTime, note: entry.notes },
+          lastContacted: {
+            id: entry.id,
+            outcome: entry.outcome,
+            relativeTime: entry.relativeTime,
+            note: entry.notes,
+          },
         }));
       }
     } catch (err) {
@@ -634,6 +728,7 @@ function DetailsTab({
         proposalFollowUpTime,
         activity: [entry, ...prev.activity],
         lastContacted: {
+          id: entry.id,
           outcome: entry.outcome,
           relativeTime: entry.relativeTime,
           note: entry.notes,
@@ -718,6 +813,7 @@ function DetailsTab({
       ...lead,
       activity: [entry, ...lead.activity],
       lastContacted: {
+        id: entry.id,
         outcome: data.outcome,
         relativeTime: "Just now",
         note: notes,
@@ -726,6 +822,15 @@ function DetailsTab({
         ? { followUpDate: data.followUpDate, followUpTime: data.followUpTime }
         : {}),
     });
+    notifyCrmDataChanged("leads", "followups", "dashboard", "notifications");
+  };
+
+  const handleEditActivitySave = async (data: LogCallForm) => {
+    if (!editingActivity) return;
+    const update = await patchActivityEntry(editingActivity.id, editingActivity.notes, data, {
+      syncLeadFollowUp: lead.activity[0]?.id === editingActivity.id,
+    });
+    onLeadChange((prev) => applyActivityEdit(prev, editingActivity.id, update));
     notifyCrmDataChanged("leads", "followups", "dashboard", "notifications");
   };
 
@@ -867,7 +972,23 @@ function DetailsTab({
         <InfoCard lead={lead} role={role} onLeadChange={onLeadChange} />
 
         {/* Last Contacted */}
-        <Card title="Last Contacted">
+        <Card
+          title="Last Contacted"
+          action={lead.lastContacted ? (
+            <button
+              type="button"
+              onClick={() => {
+                const match = lead.activity.find((entry) => entry.id === lead.lastContacted?.id)
+                  ?? lead.activity[0];
+                if (match) setEditingActivity(match);
+              }}
+              className="flex items-center gap-1 rounded-md font-semibold"
+              style={{ height: 24, paddingInline: 8, fontSize: 11, color: "#0E7A70", background: "#E3F7F5" }}
+            >
+              <PencilIcon /> Edit
+            </button>
+          ) : undefined}
+        >
           <div className="flex flex-col gap-3 min-w-0">
             {showLegacyLostReason && (
               <div className="flex flex-col gap-2 min-w-0">
@@ -921,6 +1042,20 @@ function DetailsTab({
           onSave={handleLogCallSave}
         />
       )}
+      {editingActivity && (
+        <LogCallModal
+          leadId={lead.id}
+          companyName={lead.company}
+          title="Edit Call Log"
+          saveLabel="Save Changes"
+          draftSuffix={`edit:${editingActivity.id}`}
+          initialValues={buildLogCallInitialValues(editingActivity.notes, editingActivity.outcome)}
+          existingFollowUp={hasGeneralFollowUp}
+          allowReplaceFollowUp
+          onClose={() => setEditingActivity(null)}
+          onSave={handleEditActivitySave}
+        />
+      )}
       {pendingFollowUp && (
         <ExistingFollowUpDialog
           sectionLabel={pendingFollowUp.section === "proposal" ? "Custom Fields" : "Quick Actions"}
@@ -934,7 +1069,25 @@ function DetailsTab({
 
 // ─── Activity Tab ─────────────────────────────────────────────────────────────
 
-function ActivityTab({ lead }: { lead: LeadDetail }) {
+function ActivityTab({
+  lead,
+  onLeadChange,
+}: {
+  lead: LeadDetail;
+  onLeadChange: (update: LeadUpdate) => void;
+}) {
+  const [editingActivity, setEditingActivity] = useState<ActivityEntry | null>(null);
+  const hasGeneralFollowUp = Boolean(lead.followUpDate && lead.followUpTime);
+
+  const handleEditActivitySave = async (data: LogCallForm) => {
+    if (!editingActivity) return;
+    const update = await patchActivityEntry(editingActivity.id, editingActivity.notes, data, {
+      syncLeadFollowUp: lead.activity[0]?.id === editingActivity.id,
+    });
+    onLeadChange((prev) => applyActivityEdit(prev, editingActivity.id, update));
+    notifyCrmDataChanged("leads", "followups", "dashboard", "notifications");
+  };
+
   if (lead.activity.length === 0) {
     return (
       <div style={{ padding: "20px 20px 32px" }}>
@@ -978,7 +1131,17 @@ function ActivityTab({ lead }: { lead: LeadDetail }) {
               >
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <OutcomeBadge outcome={entry.outcome} />
-                  <span className="shrink-0" style={{ fontSize: 11, color: "#9CA3AF" }}>{entry.relativeTime}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span style={{ fontSize: 11, color: "#9CA3AF" }}>{entry.relativeTime}</span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingActivity(entry)}
+                      className="flex items-center gap-1 rounded-md font-semibold"
+                      style={{ height: 24, paddingInline: 8, fontSize: 11, color: "#0E7A70", background: "#E3F7F5" }}
+                    >
+                      <PencilIcon /> Edit
+                    </button>
+                  </div>
                 </div>
                 <p style={{ fontSize: 13, color: "#374151", lineHeight: 1.65, whiteSpace: "pre-line", overflowWrap: "anywhere", wordBreak: "break-word", minWidth: 0 }}>{entry.notes}</p>
                 <p style={{ fontSize: 11, color: "#9CA3AF", overflowWrap: "anywhere", wordBreak: "break-word" }}>Logged by {entry.loggedBy} · {entry.timestamp}</p>
@@ -987,6 +1150,21 @@ function ActivityTab({ lead }: { lead: LeadDetail }) {
           );
         })}
       </div>
+
+      {editingActivity && (
+        <LogCallModal
+          leadId={lead.id}
+          companyName={lead.company}
+          title="Edit Call Log"
+          saveLabel="Save Changes"
+          draftSuffix={`edit:${editingActivity.id}`}
+          initialValues={buildLogCallInitialValues(editingActivity.notes, editingActivity.outcome)}
+          existingFollowUp={hasGeneralFollowUp}
+          allowReplaceFollowUp
+          onClose={() => setEditingActivity(null)}
+          onSave={handleEditActivitySave}
+        />
+      )}
     </div>
   );
 }
@@ -1733,7 +1911,12 @@ export function LeadDetailPanel({ role, leadId, initialTab = "details", onClose,
         setLead((prev) => prev ? ({
           ...prev,
           activity: [...created, ...prev.activity],
-          lastContacted: { outcome: latest.outcome, relativeTime: latest.relativeTime, note: latest.notes },
+          lastContacted: {
+            id: latest.id,
+            outcome: latest.outcome,
+            relativeTime: latest.relativeTime,
+            note: latest.notes,
+          },
         }) : prev);
       }
       setError("");
@@ -1882,7 +2065,7 @@ export function LeadDetailPanel({ role, leadId, initialTab = "details", onClose,
               onStageChange={requestStageChange}
             />
           )}
-          {tab === "activity" && <ActivityTab lead={lead} />}
+          {tab === "activity" && <ActivityTab lead={lead} onLeadChange={updateLead} />}
         </div>
       </div>
 

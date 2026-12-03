@@ -234,8 +234,7 @@ model Lead {
 
 // ─────────────────────────────────────────────
 // Activities / Call Logs  (SRS Section 9, 14)
-// Immutable once saved per NFR Section 15.3 — enforce at the application layer
-// (no update/delete exposed for this model in your API).
+// Outcome/notes may be edited via PATCH /api/activities; deletes remain blocked.
 // ─────────────────────────────────────────────
 
 model Activity {

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { readDraft, useFormDraft } from "@/lib/use-form-draft";
 import { ExistingFollowUpDialog } from "@/components/ExistingFollowUpDialog";
+import { ScheduleQuickPicker } from "@/components/ScheduleQuickPicker";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -14,7 +15,8 @@ export type CallOutcome =
   | "meeting_set"
   | "portfolio_sent";
 
-export type Outcome = CallOutcome | null;
+/** Call outcomes plus any existing activity outcome when editing. */
+export type Outcome = CallOutcome | (string & {}) | null;
 
 export interface LogCallForm {
   outcome: Outcome;
@@ -77,22 +79,6 @@ function CheckIcon() {
   );
 }
 
-function CalendarIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />
-    </svg>
-  );
-}
-
-function ClockIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-    </svg>
-  );
-}
-
 function AlertIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -150,63 +136,26 @@ function OutcomeChip({
   );
 }
 
-// ─── Date / time input ────────────────────────────────────────────────────────
-
-function DateTimeInput({
-  type,
-  value,
-  onChange,
-  error,
-  icon,
-}: {
-  type: "date" | "time";
-  value: string;
-  onChange: (v: string) => void;
-  error?: boolean;
-  icon: React.ReactNode;
-}) {
-  const [focused, setFocused] = useState(false);
-  const borderColor = error ? "#DC2626" : focused ? "#2FBEB3" : "#C7EAE7";
-
-  return (
-    <div className="relative flex-1">
-      <div
-        className="absolute flex items-center justify-center"
-        style={{ left: 10, top: "50%", transform: "translateY(-50%)", color: error ? "#DC2626" : "#0E7A70", pointerEvents: "none" }}
-      >
-        {icon}
-      </div>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        className="w-full rounded-lg"
-        style={{
-          height: 38,
-          paddingLeft: 32,
-          paddingRight: 10,
-          border: `1.5px solid ${borderColor}`,
-          fontSize: 13,
-          color: "#111111",
-          background: "transparent",
-          outline: "none",
-          transition: "border-color 120ms",
-        }}
-      />
-    </div>
-  );
-}
-
 // ─── Main modal ───────────────────────────────────────────────────────────────
 
 interface LogCallModalProps {
   leadId?: string;
   companyName?: string;
   initialOutcome?: Outcome;
+  /** Prefill the form (used when editing an existing activity). */
+  initialValues?: Partial<LogCallForm>;
+  /** Distinct draft key when editing so create drafts are not overwritten. */
+  draftSuffix?: string;
+  /** Modal title prefix. Defaults to "Log Call". */
+  title?: string;
+  /** Primary save button label. Defaults to "Save Call Log". */
+  saveLabel?: string;
   /** True when this lead already has a general follow-up scheduled. */
   existingFollowUp?: boolean;
+  /** @deprecated Schedule date/time are always optional. Kept for callers. */
+  requireFollowUpSchedule?: boolean;
+  /** When true, skip the replace-confirm dialog (user already chose replace intent). */
+  allowReplaceFollowUp?: boolean;
   onClose?: () => void;
   onSave?: (data: LogCallForm) => void | Promise<void>;
 }
@@ -219,16 +168,25 @@ export function LogCallModal({
   leadId,
   companyName = "Meridian Corp",
   initialOutcome = null,
+  initialValues,
+  draftSuffix,
+  title = "Log Call",
+  saveLabel = "Save Call Log",
   existingFollowUp = false,
+  requireFollowUpSchedule = false,
+  allowReplaceFollowUp = false,
   onClose,
   onSave,
 }: LogCallModalProps) {
-  const draftKey = leadId ? `lead:${leadId}:log-call` : null;
+  void requireFollowUpSchedule;
+  const draftKey = leadId
+    ? `lead:${leadId}:log-call${draftSuffix ? `:${draftSuffix}` : ""}`
+    : null;
   const [form, setForm] = useState<LogCallForm>(() => ({
-    outcome: initialOutcome,
-    notes: "",
-    followUpDate: "",
-    followUpTime: "",
+    outcome: initialValues?.outcome ?? initialOutcome,
+    notes: initialValues?.notes ?? "",
+    followUpDate: initialValues?.followUpDate ?? "",
+    followUpTime: initialValues?.followUpTime ?? "",
     ...readDraft<Partial<LogCallForm>>(draftKey),
   }));
   const clearDraft = useFormDraft(draftKey, form, { isEmpty: isBlankCallLog });
@@ -237,10 +195,16 @@ export function LogCallModal({
   const [saving, setSaving] = useState(false);
   const [showExistingFollowUpDialog, setShowExistingFollowUpDialog] = useState(false);
 
+  const knownOutcomes = new Set(OUTCOMES.map((item) => item.key));
+  const extraOutcome = form.outcome && !knownOutcomes.has(form.outcome as Exclude<Outcome, null>)
+    ? form.outcome
+    : null;
+
   // Show optional follow-up for any selected outcome
   const showFollowUp = Boolean(form.outcome);
   const outcomeError = submitted && !form.outcome;
-  const schedulingOverExisting = existingFollowUp && Boolean(form.followUpDate);
+  const schedulingOverExisting =
+    existingFollowUp && Boolean(form.followUpDate || form.followUpTime) && !allowReplaceFollowUp;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -300,7 +264,7 @@ export function LogCallModal({
         >
           <div>
             <h3 style={{ fontSize: 15, fontWeight: 700, color: "#111111" }}>
-              Log Call
+              {title}
               <span style={{ color: "#9CA3AF", fontWeight: 400, marginLeft: 6 }}>—</span>
               <span style={{ color: "#2FBEB3", fontWeight: 600, marginLeft: 6 }}>{companyName}</span>
             </h3>
@@ -343,6 +307,22 @@ export function LogCallModal({
                   onClick={() => setForm((prev) => ({ ...prev, outcome: prev.outcome === key ? null : key }))}
                 />
               ))}
+              {extraOutcome && (
+                <OutcomeChip
+                  outcomeKey={extraOutcome as Exclude<Outcome, null>}
+                  meta={{
+                    label: extraOutcome.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+                    bg: "#64748B",
+                    text: "#FFFFFF",
+                    border: "#64748B",
+                  }}
+                  selected={form.outcome === extraOutcome}
+                  onClick={() => setForm((prev) => ({
+                    ...prev,
+                    outcome: prev.outcome === extraOutcome ? null : (extraOutcome as Outcome),
+                  }))}
+                />
+              )}
             </div>
             {outcomeError && (
               <div
@@ -378,10 +358,10 @@ export function LogCallModal({
             />
           </div>
 
-          {/* Optional follow-up section — shown for every outcome */}
+          {/* Follow-up section — shown for every outcome */}
           {showFollowUp && (
             <div
-              className="rounded-xl flex flex-col gap-4 px-4 py-4"
+              className="rounded-xl flex flex-col gap-3.5 px-4 py-4"
               style={{
                 background: "#E3F7F5",
                 border: "1.5px solid #A7F3D0",
@@ -393,42 +373,21 @@ export function LogCallModal({
                   {form.outcome === "meeting_set" ? "Schedule Meeting" : "Schedule Follow-up"}
                 </p>
                 <p style={{ fontSize: 11, color: "#0E7A70", opacity: 0.8, marginTop: 2 }}>
-                  Optional — leave blank if not needed
+                  Optional — tap a quick option, or leave blank
                 </p>
-                {existingFollowUp && (
+                {existingFollowUp && !allowReplaceFollowUp && (
                   <p style={{ fontSize: 11, color: "#B45309", marginTop: 6, lineHeight: 1.45 }}>
                     A follow-up already exists. Mark it as Done on the Follow-ups tab before scheduling a new one, or replace it when saving.
                   </p>
                 )}
               </div>
 
-              <div className="flex gap-3">
-                {/* Follow-up Date */}
-                <div style={{ flex: 1 }}>
-                  <label style={{ fontSize: 11, fontWeight: 600, color: "#0E7A70", display: "block", marginBottom: 5 }}>
-                    Date
-                  </label>
-                  <DateTimeInput
-                    type="date"
-                    value={form.followUpDate}
-                    onChange={(v) => setForm((prev) => ({ ...prev, followUpDate: v }))}
-                    icon={<CalendarIcon />}
-                  />
-                </div>
-
-                {/* Follow-up Time */}
-                <div style={{ flex: 1 }}>
-                  <label style={{ fontSize: 11, fontWeight: 600, color: "#0E7A70", display: "block", marginBottom: 5 }}>
-                    Time
-                  </label>
-                  <DateTimeInput
-                    type="time"
-                    value={form.followUpTime}
-                    onChange={(v) => setForm((prev) => ({ ...prev, followUpTime: v }))}
-                    icon={<ClockIcon />}
-                  />
-                </div>
-              </div>
+              <ScheduleQuickPicker
+                date={form.followUpDate}
+                time={form.followUpTime}
+                onDateChange={(followUpDate) => setForm((prev) => ({ ...prev, followUpDate }))}
+                onTimeChange={(followUpTime) => setForm((prev) => ({ ...prev, followUpTime }))}
+              />
             </div>
           )}
         </div>
@@ -458,7 +417,7 @@ export function LogCallModal({
             onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#0E7A70"; }}
             onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#2FBEB3"; }}
           >
-            {saving ? "Saving..." : "Save Call Log"}
+            {saving ? "Saving..." : saveLabel}
           </button>
         </div>
       </div>

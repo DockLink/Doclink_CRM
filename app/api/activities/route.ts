@@ -94,6 +94,94 @@ export async function POST(request: Request) {
   }, { status: 201 });
 }
 
+export async function PATCH(request: Request) {
+  const limited = checkRateLimit(request, "activities", 60);
+  if (limited) return limited;
+  const { profile, response } = await requireProfile(request);
+  if (response) return response;
+
+  const body = await request.json() as {
+    id?: string;
+    outcome?: string;
+    notes?: string;
+    followUpDate?: string;
+    followUpTime?: string;
+  };
+  const id = body.id?.trim() ?? "";
+  if (!id) return NextResponse.json({ error: "Activity id is required" }, { status: 400 });
+
+  const outcome = body.outcome !== undefined ? body.outcome.trim() : undefined;
+  if (outcome !== undefined && !outcome) {
+    return NextResponse.json({ error: "Outcome is required" }, { status: 400 });
+  }
+
+  const followUpDate = body.followUpDate?.trim() ? dateOnly(body.followUpDate.trim()) : undefined;
+  const followUpTime = body.followUpTime?.trim() ? timeOnly(body.followUpTime.trim()) : undefined;
+  if (body.followUpDate?.trim() && !followUpDate) {
+    return NextResponse.json({ error: "Follow-up date must be YYYY-MM-DD" }, { status: 400 });
+  }
+  if (body.followUpTime?.trim() && !followUpTime) {
+    return NextResponse.json({ error: "Follow-up time must be HH:MM" }, { status: 400 });
+  }
+  const clearFollowUp = body.followUpDate === "" && body.followUpTime === "";
+  const touchingFollowUp = Boolean(followUpDate || followUpTime || clearFollowUp);
+
+  const saved = await prisma.$transaction(async (transaction) => {
+    const existing = await transaction.activity.findFirst({
+      where: { id, lead: leadAccessWhere(profile) },
+      select: {
+        id: true,
+        leadId: true,
+        outcome: true,
+        notes: true,
+        createdAt: true,
+        logger: { select: { name: true } },
+      },
+    });
+    if (!existing) return null;
+
+    const updated = await transaction.activity.update({
+      where: { id: existing.id },
+      data: {
+        ...(outcome !== undefined ? { outcome } : {}),
+        ...(body.notes !== undefined ? { notes: body.notes.trim() || null } : {}),
+      },
+      select: {
+        id: true,
+        outcome: true,
+        notes: true,
+        createdAt: true,
+        logger: { select: { name: true } },
+      },
+    });
+
+    if (touchingFollowUp) {
+      const now = new Date();
+      await transaction.lead.update({
+        where: { id: existing.leadId },
+        data: {
+          ...(followUpDate ? { followUpDate } : {}),
+          ...(followUpTime ? { followUpTime } : {}),
+          ...(clearFollowUp ? { followUpDate: null, followUpTime: null } : {}),
+          followUpUpdatedAt: now,
+          lastActivityAt: now,
+        },
+      });
+    }
+
+    return updated;
+  });
+
+  if (!saved) return NextResponse.json({ error: "Activity not found" }, { status: 404 });
+  return NextResponse.json({
+    id: saved.id,
+    outcome: saved.outcome,
+    notes: saved.notes ?? "",
+    loggedBy: saved.logger.name,
+    createdAt: saved.createdAt.toISOString(),
+  });
+}
+
 function dateOnly(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return null;
