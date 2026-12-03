@@ -92,6 +92,48 @@ export function formatFollowUpScheduleNote(followUpDate: string, followUpTime?: 
   return formatDateTimeNote("Follow-up scheduled for", followUpDate, followUpTime);
 }
 
+const MONTH_INDEX: Record<string, number> = {
+  Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
+  Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
+};
+
+/** Splits activity notes into user text + optional follow-up schedule fields. */
+export function parseActivityNotes(notes: string): {
+  userNotes: string;
+  followUpDate: string;
+  followUpTime: string;
+} {
+  const lines = notes.replace(/\r\n/g, "\n").split("\n");
+  const scheduleRe = /^Follow-up scheduled for (\d{1,2}) (\w{3}) (\d{4})(?: at (\d{2}:\d{2}))?$/i;
+  let followUpDate = "";
+  let followUpTime = "";
+  const kept: string[] = [];
+
+  for (const line of lines) {
+    const match = scheduleRe.exec(line.trim());
+    if (!match) {
+      kept.push(line);
+      continue;
+    }
+    const day = Number(match[1]);
+    const month = MONTH_INDEX[match[2].slice(0, 1).toUpperCase() + match[2].slice(1, 3).toLowerCase()];
+    const year = Number(match[3]);
+    if (month === undefined || !day || !year) {
+      kept.push(line);
+      continue;
+    }
+    followUpDate = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    followUpTime = match[4] ?? "";
+  }
+
+  const userNotes = kept.join("\n").trim();
+  return {
+    userNotes: userNotes === "No additional notes." ? "" : userNotes,
+    followUpDate,
+    followUpTime,
+  };
+}
+
 /** Formats when a proposal was sent (Activity Log — not a follow-up schedule). */
 export function formatProposalSentNote(sentAt: Date): string {
   const dateLabel = sentAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
