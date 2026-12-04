@@ -465,6 +465,25 @@ function FilterBar({
 // ─── List view ────────────────────────────────────────────────────────────────
 
 const PAGE_SIZE = 25;
+const LIST_FILTER_KEYS = ["stage", "assignee", "niche", "priority", "dateRange"] as const;
+
+function buildListUrl(
+  page: number,
+  filters: Record<string, string | null>,
+  search: string,
+  hash = "",
+) {
+  const params = new URLSearchParams();
+  if (page > 1) params.set("page", String(page));
+  for (const key of LIST_FILTER_KEYS) {
+    const value = filters[key];
+    if (value) params.set(key, value);
+  }
+  if (search.trim()) params.set("q", search.trim());
+  const qs = params.toString();
+  const hashPart = hash && !hash.startsWith("#") ? `#${hash}` : hash;
+  return qs ? `/pipeline/list?${qs}${hashPart}` : `/pipeline/list${hashPart}`;
+}
 
 export function PipelineList({ role, forceBulk }: { role: UserRole; forceBulk?: boolean }) {
   const router = useRouter();
@@ -484,13 +503,41 @@ export function PipelineList({ role, forceBulk }: { role: UserRole; forceBulk?: 
   const [totalPages, setTotalPages] = useState(1);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const goToLastPage = useRef(false);
+  const skipUrlSync = useRef(true);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("goToLastPage") !== "1") return;
-    goToLastPage.current = true;
-    window.history.replaceState(window.history.state, "", "/pipeline/list");
+    if (params.get("goToLastPage") === "1") {
+      goToLastPage.current = true;
+      window.history.replaceState(window.history.state, "", "/pipeline/list");
+    } else {
+      const nextFilters: Record<string, string | null> = {
+        stage: null, assignee: null, niche: null, priority: null, dateRange: null,
+      };
+      for (const key of LIST_FILTER_KEYS) {
+        const value = params.get(key);
+        if (value) nextFilters[key] = value;
+      }
+      const pageParam = Math.max(1, Number(params.get("page") ?? "1") || 1);
+      const q = params.get("q") ?? "";
+      setFiltersState(nextFilters);
+      setPage(pageParam);
+      setSearch(q);
+    }
+    skipUrlSync.current = true;
   }, []);
+
+  useEffect(() => {
+    if (skipUrlSync.current) {
+      skipUrlSync.current = false;
+      return;
+    }
+    const nextUrl = buildListUrl(page, filters, search, window.location.hash);
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (current !== nextUrl) {
+      window.history.replaceState(window.history.state, "", nextUrl);
+    }
+  }, [page, filters, search]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -547,6 +594,22 @@ export function PipelineList({ role, forceBulk }: { role: UserRole; forceBulk?: 
     return () => window.clearTimeout(timer);
   }, [filters, page, search, refreshVersion]);
 
+  useEffect(() => {
+    if (loading) return;
+    const match = /^#lead-(.+)$/.exec(window.location.hash);
+    if (!match) return;
+    const leadId = decodeURIComponent(match[1]);
+    const row = document.querySelector(`[data-lead-id="${CSS.escape(leadId)}"]`);
+    if (row) {
+      row.scrollIntoView({ block: "center" });
+    }
+    window.history.replaceState(
+      window.history.state,
+      "",
+      buildListUrl(page, filters, search),
+    );
+  }, [loading, leads, page, filters, search]);
+
   useEffect(() => onCrmDataChanged(
     ["leads"],
     () => setRefreshVersion((version) => version + 1),
@@ -583,6 +646,15 @@ export function PipelineList({ role, forceBulk }: { role: UserRole; forceBulk?: 
   const setFilter = (key: string, val: string | null) => {
     setPage(1);
     setFiltersState((prev) => ({ ...prev, [key]: val }));
+  };
+
+  const openLeadDetails = (leadId: string) => {
+    window.history.replaceState(
+      window.history.state,
+      "",
+      buildListUrl(page, filters, search, `lead-${leadId}`),
+    );
+    router.push(`/leads/${leadId}`);
   };
 
   // Filter + search
@@ -723,9 +795,10 @@ export function PipelineList({ role, forceBulk }: { role: UserRole; forceBulk?: 
                 return (
                   <tr
                     key={lead.id}
+                    data-lead-id={lead.id}
                     style={{ ...style, cursor: "pointer" }}
-                    onClick={() => router.push(`/leads/${lead.id}`)}
-                    onKeyDown={(e) => { if (e.key === "Enter") router.push(`/leads/${lead.id}`); }}
+                    onClick={() => openLeadDetails(lead.id)}
+                    onKeyDown={(e) => { if (e.key === "Enter") openLeadDetails(lead.id); }}
                     tabIndex={0}
                     onMouseEnter={(e) => {
                       if (!isSel) (e.currentTarget as HTMLTableRowElement).style.background =
