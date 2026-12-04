@@ -1006,7 +1006,7 @@ export function FollowUps({ role }: { role: UserRole }) {
     onReschedule: () => setRescheduleLead(lead),
     onMarkDone: () => { void handleMarkDone(lead); },
     onMarkDoneAndSchedule: options?.allowDoneAndSchedule
-      ? () => openLogCall(lead, "doneAndSchedule")
+      ? () => openLeadDetails(lead)
       : undefined,
     onDoneAndSetNewMeeting: options?.allowDoneAndSetNewMeeting
       ? () => openLeadDetails(lead)
