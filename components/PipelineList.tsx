@@ -227,8 +227,8 @@ function rowStyles(lead: ListLead, selected: boolean): CSSProperties {
   };
   if (selected)           return { ...base, background: "#E3F7F5" };
   if (lead.stale)         return { ...base, background: "#F1F5F9" };
-  if (lead.urgency === "overdue") return { ...base, borderLeft: "3px solid #DC2626", background: "#FFF8F8" };
-  if (lead.urgency === "today")   return { ...base, borderLeft: "3px solid #B45309", background: "#FFFBF0" };
+  if (lead.urgency === "overdue") return { ...base, borderLeft: "3px solid #DC2626", background: "#FEE2E2" };
+  if (lead.urgency === "today")   return { ...base, borderLeft: "3px solid #B45309", background: "#FEF3C7" };
   return { ...base, background: "#FFFFFF" };
 }
 
@@ -802,12 +802,13 @@ export function PipelineList({ role, forceBulk }: { role: UserRole; forceBulk?: 
                     tabIndex={0}
                     onMouseEnter={(e) => {
                       if (!isSel) (e.currentTarget as HTMLTableRowElement).style.background =
-                        lead.stale ? "#E8EEF4" : lead.urgency === "overdue" ? "#FEF2F2" : "#E3F7F5";
+                        lead.stale ? "#F1F5F9" : lead.urgency === "overdue" ? "#FEE2E2"
+                          : lead.urgency === "today" ? "#FEF3C7" : "#E3F7F5";
                     }}
                     onMouseLeave={(e) => {
                       (e.currentTarget as HTMLTableRowElement).style.background = isSel ? "#E3F7F5"
-                        : lead.stale ? "#F1F5F9" : lead.urgency === "overdue" ? "#FFF8F8"
-                        : lead.urgency === "today" ? "#FFFBF0" : "#FFFFFF";
+                        : lead.stale ? "#F1F5F9" : lead.urgency === "overdue" ? "#FEE2E2"
+                        : lead.urgency === "today" ? "#FEF3C7" : "#FFFFFF";
                     }}
                   >
                     {/* Checkbox */}
@@ -898,7 +899,7 @@ export function PipelineList({ role, forceBulk }: { role: UserRole; forceBulk?: 
                       <span
                         className="px-1.5 py-0.5 rounded text-xs font-medium"
                         style={{
-                          background: lead.urgency === "overdue" ? "#FEF2F2" : lead.urgency === "today" ? "#FEF3C7" : "#F3F4F6",
+                          background: lead.urgency === "overdue" ? "#FEE2E2" : lead.urgency === "today" ? "#FEF3C7" : "#F3F4F6",
                           color:      lead.urgency === "overdue" ? "#DC2626" : lead.urgency === "today" ? "#B45309" : "#6B7280",
                         }}
                       >

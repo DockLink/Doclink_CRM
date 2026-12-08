@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit, leadAccessWhere, requireProfile } from "@/lib/api-auth";
 import { CLOSED_LOST_OUTCOME } from "@/lib/lost-reasons";
+import {
+  completeOpenFollowUps,
+  dateTimePartsFromUtcDateAndTime,
+  scheduleFollowUp,
+} from "@/lib/lead-history";
 
 export async function GET(request: Request) {
   const limited = checkRateLimit(request, "activities");
@@ -62,7 +67,7 @@ export async function POST(request: Request) {
   const saved = await prisma.$transaction(async (transaction) => {
     const lead = await transaction.lead.findFirst({
       where: { id: leadId, ...leadAccessWhere(profile) },
-      select: { id: true },
+      select: { id: true, followUpDate: true, followUpTime: true },
     });
     if (!lead) return null;
     const created = await transaction.activity.create({
@@ -80,6 +85,25 @@ export async function POST(request: Request) {
         ...(touchingFollowUp ? { followUpUpdatedAt: now } : {}),
       },
     });
+
+    if (clearFollowUp || body.completeFollowUp === true) {
+      await completeOpenFollowUps(transaction, { leadId, kind: "general", completedAt: now });
+    }
+    if (followUpDate || followUpTime) {
+      const nextDate = followUpDate ?? lead.followUpDate;
+      const nextTime = followUpTime ?? lead.followUpTime;
+      const parts = dateTimePartsFromUtcDateAndTime(nextDate ?? null, nextTime ?? null);
+      if (parts) {
+        await scheduleFollowUp(transaction, {
+          leadId,
+          kind: "general",
+          dateStr: parts.dateStr,
+          timeStr: parts.timeStr,
+          createdBy: profile.id,
+        });
+      }
+    }
+
     const calls = await transaction.activity.count({ where: { leadId, outcome: { not: CLOSED_LOST_OUTCOME } } });
     return { created, calls };
   });
@@ -157,6 +181,10 @@ export async function PATCH(request: Request) {
 
     if (touchingFollowUp) {
       const now = new Date();
+      const lead = await transaction.lead.findFirst({
+        where: { id: existing.leadId },
+        select: { followUpDate: true, followUpTime: true },
+      });
       await transaction.lead.update({
         where: { id: existing.leadId },
         data: {
@@ -167,6 +195,26 @@ export async function PATCH(request: Request) {
           lastActivityAt: now,
         },
       });
+      if (clearFollowUp) {
+        await completeOpenFollowUps(transaction, {
+          leadId: existing.leadId,
+          kind: "general",
+          completedAt: now,
+        });
+      } else {
+        const nextDate = followUpDate ?? lead?.followUpDate ?? null;
+        const nextTime = followUpTime ?? lead?.followUpTime ?? null;
+        const parts = dateTimePartsFromUtcDateAndTime(nextDate, nextTime);
+        if (parts) {
+          await scheduleFollowUp(transaction, {
+            leadId: existing.leadId,
+            kind: "general",
+            dateStr: parts.dateStr,
+            timeStr: parts.timeStr,
+            createdBy: profile.id,
+          });
+        }
+      }
     }
 
     return updated;

@@ -135,7 +135,7 @@ function FollowUpChip({ date, urgency }: { date: string; urgency: Lead["followUp
   if (urgency === "none") return null;
 
   const styles = {
-    overdue:  { bg: "#FEF2F2", color: "#DC2626", border: "#FCA5A5" },
+    overdue:  { bg: "#FEE2E2", color: "#DC2626", border: "#FCA5A5" },
     today:    { bg: "#FEF3C7", color: "#B45309", border: "#FDE68A" },
     upcoming: { bg: "#F3F4F6", color: "#6B7280", border: "#E5E7EB" },
   }[urgency] ?? { bg: "#F3F4F6", color: "#6B7280", border: "#E5E7EB" };
@@ -365,7 +365,7 @@ function LeadCard({
           {lead.neverContacted ? (
             <span
               className="px-1.5 py-0.5 rounded"
-              style={{ fontSize: 10, fontWeight: 500, color: "#94A3B8", background: "#F8FAFC", border: "1px solid #CBD5E1" }}
+              style={{ fontSize: 10, fontWeight: 500, color: "#94A3B8", background: "#F1F5F9", border: "1px solid #CBD5E1" }}
             >
               Not contacted
             </span>

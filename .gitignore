@@ -36,6 +36,9 @@ next-env.d.ts
 # misc
 .DS_Store
 *.pem
+.yarn-cache/
+.npm-cache/
+
 
 # debug
 npm-debug.log*

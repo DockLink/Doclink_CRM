@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
   const body = await request.json() as { name?: string; color?: string };
   const name = body.name?.trim() ?? "";
-  const color = body.color?.trim() ?? "#2FBEB3";
+  const color = body.color?.trim() ?? "#94A3B8";
   if (!name) return NextResponse.json({ error: "Stage name is required" }, { status: 400 });
 
   const duplicate = await prisma.pipelineStage.findFirst({ where: { name } });

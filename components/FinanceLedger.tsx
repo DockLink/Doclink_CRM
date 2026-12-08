@@ -458,7 +458,7 @@ export default function FinanceLedger() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
           <div style={metricCard}>
             <div style={metricLabel}>Income</div>
-            <div style={{ ...metricValue, color: "#059669" }}>{formatMoney(totals.income)}</div>
+            <div style={{ ...metricValue, color: "#16A34A" }}>{formatMoney(totals.income)}</div>
             <div style={metricMeta}>Filtered entries</div>
           </div>
           <div style={metricCard}>
@@ -498,10 +498,10 @@ export default function FinanceLedger() {
                         <span style={{ color: "#9CA3AF", marginRight: 6 }}>{idx + 1}.</span>
                         {c.name}
                       </span>
-                      <span style={{ fontWeight: 700, flexShrink: 0, color: "#059669" }}>{formatMoney(c.total)}</span>
+                      <span style={{ fontWeight: 700, flexShrink: 0, color: "#16A34A" }}>{formatMoney(c.total)}</span>
                     </div>
                     <div style={barTrack}>
-                      <div style={{ ...barFill, width: `${pct}%`, background: "#6EE7B7" }} />
+                      <div style={{ ...barFill, width: `${pct}%`, background: "#16A34A" }} />
                     </div>
                   </div>
                 );

@@ -5,6 +5,7 @@ export type AppPage =
   | "pipeline-kanban"
   | "pipeline-list"
   | "followups"
+  | "reports"
   | "invoices"
   | "invoice-detail"
   | "invoice-new"
@@ -24,6 +25,7 @@ export const PAGE_ROUTES: Record<AppPage, string> = {
   "pipeline-kanban": "/pipeline/kanban",
   "pipeline-list": "/pipeline/list",
   followups: "/followups",
+  reports: "/reports",
   invoices: "/invoices",
   "invoice-detail": "/invoices",
   "invoice-new": "/invoices/new",
@@ -45,6 +47,7 @@ export const PAGE_TITLES: Record<string, string> = {
   "/pipeline/list": "Pipeline",
   "/pipeline/bulk-import": "Bulk Import",
   "/followups": "Follow-ups",
+  "/reports": "Reports",
   "/invoices": "Invoices",
   "/invoices/new": "New Invoice",
   "/finance": "Finance Ledger",
@@ -62,6 +65,7 @@ export function pathnameToPage(pathname: string): AppPage {
   if (pathname.startsWith("/pipeline/kanban")) return "pipeline-kanban";
   if (pathname.startsWith("/pipeline/list")) return "pipeline-list";
   if (pathname.startsWith("/followups")) return "followups";
+  if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/finance/import")) return "finance-import";
   if (pathname.startsWith("/finance/reconcile")) return "finance-reconcile";
   if (pathname.startsWith("/finance/expected")) return "finance-expected";

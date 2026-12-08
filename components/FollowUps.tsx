@@ -966,6 +966,17 @@ export function FollowUps({ role }: { role: UserRole }) {
     }
   };
 
+  const handleMarkDoneAndOpenLead = async (lead: FollowUp) => {
+    try {
+      await patchFollowUp(lead.id, null, null);
+      setItems((prev) => prev.filter((item) => item.id !== lead.id));
+      setError("");
+      openLeadDetails(lead);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to complete this follow-up.");
+    }
+  };
+
   const todayKey = localDateKey(new Date());
   const allMeetings = items.filter((item) => item.lastOutcome === "meeting_set");
   const meetingToday = allMeetings
@@ -1006,7 +1017,7 @@ export function FollowUps({ role }: { role: UserRole }) {
     onReschedule: () => setRescheduleLead(lead),
     onMarkDone: () => { void handleMarkDone(lead); },
     onMarkDoneAndSchedule: options?.allowDoneAndSchedule
-      ? () => openLeadDetails(lead)
+      ? () => { void handleMarkDoneAndOpenLead(lead); }
       : undefined,
     onDoneAndSetNewMeeting: options?.allowDoneAndSetNewMeeting
       ? () => openLeadDetails(lead)

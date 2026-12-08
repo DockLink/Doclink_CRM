@@ -40,6 +40,13 @@ export function requireRole(profile: { role: string }, role: "superadmin" | "adm
   return profile.role === role ? null : NextResponse.json({ error: "Forbidden" }, { status: 403 });
 }
 
+/** Reports & Analytics — Admin and Superadmin (RPT-001 / RPT-002). */
+export function requireReportsAccess(profile: { role: string }) {
+  return profile.role === "superadmin" || profile.role === "admin"
+    ? null
+    : NextResponse.json({ error: "Forbidden" }, { status: 403 });
+}
+
 /** Invoice module is Super Admin only. */
 export function canAccessInvoices(profile: { role: string; canAccessInvoices?: boolean }) {
   return profile.role === "superadmin";

@@ -122,14 +122,14 @@ const PRIORITY_LABEL: Record<Priority, string> = {
 
 const OUTCOME_META: Record<CallOutcome, { label: string; bg: string; color: string }> = {
   answered:           { label: "Answered",           bg: "#DCFCE7", color: "#16A34A" },
-  no_answer:          { label: "No Answer",           bg: "#FEF3C7", color: "#B45309" },
-  callback_requested: { label: "Callback Requested",  bg: "#EDE9FE", color: "#6366F1" },
-  proposal_discussed: { label: "Proposal Discussed",  bg: "#EDE9FE", color: "#6366F1" },
-  proposal_sent:      { label: "Proposal Sent",       bg: "#EDE9FE", color: "#7C3AED" },
-  follow_up_scheduled:{ label: "Follow-up Scheduled", bg: "#DBEAFE", color: "#2563EB" },
-  meeting_set:        { label: "Meeting Set",          bg: "#FEF9C3", color: "#B45309" },
-  portfolio_sent:     { label: "Portfolio Sent",      bg: "#EDE9FE", color: "#8B5CF6" },
-  closed_lost:        { label: "Closed Lost",          bg: "#FEE2E2", color: "#B91C1C" },
+  no_answer:          { label: "No Answer",           bg: "#FEF3C7", color: "#D97706" },
+  callback_requested: { label: "Callback Requested",  bg: "#EEF2FF", color: "#6366F1" },
+  proposal_discussed: { label: "Proposal Discussed",  bg: "#EEF2FF", color: "#6366F1" },
+  proposal_sent:      { label: "Proposal Sent",       bg: "#EEF2FF", color: "#6366F1" },
+  follow_up_scheduled:{ label: "Follow-up Scheduled", bg: "#E3F7F5", color: "#0E7A70" },
+  meeting_set:        { label: "Meeting Set",          bg: "#FEF3C7", color: "#B45309" },
+  portfolio_sent:     { label: "Portfolio Sent",      bg: "#EEF2FF", color: "#6366F1" },
+  closed_lost:        { label: "Closed Lost",          bg: "#F1F5F9", color: "#57534E" },
 };
 
 const ASSIGNEES = [
