@@ -7,6 +7,7 @@ import { formatMonthlyRevenue, parseYesNo } from "@/lib/lead-custom-fields";
 import { ensureStandardCustomFields } from "@/lib/standard-custom-fields";
 import { CLOSED_LOST_OUTCOME } from "@/lib/lost-reasons";
 import { isValidClientPhone } from "@/lib/client-form-validation";
+import { recordStageChange, recordStageChanges } from "@/lib/lead-history";
 import { Prisma } from "../../../generated/prisma/client";
 
 const priorityValues = new Set(["hot", "warm", "cold"]);
@@ -224,21 +225,30 @@ export async function POST(request: Request) {
   ];
   const proposalSent = body.proposalSent === true;
 
-  const lead = await prisma.lead.create({
-    data: {
-      company,
-      niche,
-      contact,
-      phone,
-      priority,
-      sourceId: source?.id,
-      stageId: stage.id,
-      assigneeId: assignee.id,
-      createdBy: profile.id,
-      proposalSent,
-      proposalSentDate: proposalSent ? new Date() : undefined,
-      customFieldValues: customFieldValues.length > 0 ? { create: customFieldValues } : undefined,
-    },
+  const lead = await prisma.$transaction(async (tx) => {
+    const created = await tx.lead.create({
+      data: {
+        company,
+        niche,
+        contact,
+        phone,
+        priority,
+        sourceId: source?.id,
+        stageId: stage.id,
+        assigneeId: assignee.id,
+        createdBy: profile.id,
+        proposalSent,
+        proposalSentDate: proposalSent ? new Date() : undefined,
+        customFieldValues: customFieldValues.length > 0 ? { create: customFieldValues } : undefined,
+      },
+    });
+    await recordStageChange(tx, {
+      leadId: created.id,
+      fromStageId: null,
+      toStageId: stage.id,
+      changedBy: profile.id,
+    });
+    return created;
   });
   return NextResponse.json({ id: lead.id }, { status: 201 });
 }
@@ -293,6 +303,18 @@ export async function PATCH(request: Request) {
       ? accessibleLeads.filter((lead) => lead.stageId !== data.stageId)
       : [];
     await tx.lead.updateMany({ where: { id: { in: ids }, ...leadAccessWhere(profile) }, data });
+    if (data.stageId) {
+      await recordStageChanges(
+        tx,
+        accessibleLeads.map((lead) => ({
+          leadId: lead.id,
+          fromStageId: lead.stageId,
+          toStageId: data.stageId!,
+          changedBy: profile.id,
+          changedAt: data.stageChangedAt,
+        })),
+      );
+    }
     return Promise.all(newlyLost.map(({ id }) => tx.activity.create({
       data: { leadId: id, outcome: CLOSED_LOST_OUTCOME, notes: data.lostReason ?? undefined, loggedBy: profile.id },
     })));
@@ -329,6 +351,8 @@ export async function DELETE(request: Request) {
     const accessibleIds = accessible.map((lead) => lead.id);
     await transaction.leadCustomFieldValue.deleteMany({ where: { leadId: { in: accessibleIds } } });
     await transaction.activity.deleteMany({ where: { leadId: { in: accessibleIds } } });
+    await transaction.leadStageHistory.deleteMany({ where: { leadId: { in: accessibleIds } } });
+    await transaction.leadFollowUp.deleteMany({ where: { leadId: { in: accessibleIds } } });
     return transaction.lead.deleteMany({ where: { id: { in: accessibleIds } } });
   });
   if (!deleted) return NextResponse.json({ error: "One or more leads were not found" }, { status: 404 });

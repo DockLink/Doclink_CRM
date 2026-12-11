@@ -243,12 +243,12 @@ function MissedFollowupsCard({ items }: { items: DashboardFollowUp[] }) {
               key={item.id}
               className="flex items-center gap-3 py-2.5 transition-colors"
               style={{ borderTop: "1px solid #F3F4F6" }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.background = "#FFF8F8")}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.background = "#FEE2E2")}
               onMouseLeave={(e) => ((e.currentTarget as HTMLDivElement).style.background = "transparent")}
             >
               <span
                 className="shrink-0 px-1.5 py-0.5 rounded"
-                style={{ fontSize: 11, fontWeight: 600, color: "#DC2626", background: "#FEF2F2", minWidth: 44, textAlign: "center" }}
+                style={{ fontSize: 11, fontWeight: 600, color: "#DC2626", background: "#FEE2E2", minWidth: 44, textAlign: "center" }}
               >
                 {fmtRelativeDay(item.followUpDate) === "Today" ? fmtTime(item.followUpTime) : fmtRelativeDay(item.followUpDate)}
               </span>
@@ -327,7 +327,7 @@ function MeetingsCard({ items }: { items: DashboardFollowUp[] }) {
                 className="flex items-center gap-3 py-2.5 transition-colors"
                 style={{ borderTop: "1px solid #F3F4F6", cursor: "pointer" }}
                 onClick={() => router.push(`/leads/${item.id}`)}
-                onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.background = missed ? "#FFF8F8" : "#FFFBEB")}
+                onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.background = missed ? "#FEE2E2" : "#FEF3C7")}
                 onMouseLeave={(e) => ((e.currentTarget as HTMLDivElement).style.background = "transparent")}
               >
                 <span
@@ -336,7 +336,7 @@ function MeetingsCard({ items }: { items: DashboardFollowUp[] }) {
                     fontSize: 11,
                     fontWeight: 600,
                     color: missed ? "#DC2626" : "#B45309",
-                    background: missed ? "#FEF2F2" : "#FEF3C7",
+                    background: missed ? "#FEE2E2" : "#FEF3C7",
                     minWidth: 44,
                     textAlign: "center",
                   }}
@@ -364,30 +364,12 @@ function MeetingsCard({ items }: { items: DashboardFollowUp[] }) {
 
 // ─── Section 2: KPI cards ──────────────────────────────────────────────────────
 
-function WinRateRing({ pct }: { pct: number }) {
-  const r = 28;
-  const circ = 2 * Math.PI * r;
-  const dash = (pct / 100) * circ;
-  return (
-    <svg width="72" height="72" viewBox="0 0 72 72">
-      <circle cx="36" cy="36" r={r} fill="none" stroke="#E5E7EB" strokeWidth="6" />
-      <circle cx="36" cy="36" r={r} fill="none" stroke="#2FBEB3" strokeWidth="6"
-        strokeDasharray={`${dash} ${circ}`} strokeLinecap="round"
-        transform="rotate(-90 36 36)" />
-      <text x="36" y="41" textAnchor="middle" style={{ fontSize: 14, fontWeight: 700, fill: "#111111", fontFamily: "Inter, sans-serif" }}>
-        {pct}%
-      </text>
-    </svg>
-  );
-}
-
 function KPISection({ kpis }: { kpis: NonNullable<ReturnType<typeof useDashboardData>["data"]>["kpis"] }) {
   const cards = [
     { label: "Total Leads", value: String(kpis.totalLeads), sub: "All leads in view", accent: "#2FBEB3", numColor: "#111111" },
-    { label: "Closed Won", value: String(kpis.closedWon), sub: `${kpis.totalLeads > 0 ? Math.round((kpis.closedWon / kpis.totalLeads) * 100) : 0}% of pipeline`, accent: "#16A34A", numColor: "#16A34A" },
-    { label: "Closed Lost", value: String(kpis.closedLost), sub: `${kpis.totalLeads > 0 ? Math.round((kpis.closedLost / kpis.totalLeads) * 100) : 0}% of pipeline`, accent: "#57534E", numColor: "#57534E" },
+    { label: "Closed Won", value: String(kpis.closedWon), sub: "Leads marked won", accent: "#16A34A", numColor: "#16A34A" },
+    { label: "Closed Lost", value: String(kpis.closedLost), sub: "Leads marked lost", accent: "#57534E", numColor: "#57534E" },
     { label: "Dead Leads", value: String(kpis.deadLeads), sub: "Removed from pipeline", accent: "#DC2626", numColor: "#DC2626" },
-    { label: "Win Rate", value: null, sub: "Closed Won vs Closed Lost", accent: "#2FBEB3", numColor: "#111111", ring: kpis.winRate },
     { label: "Leads — No Activity", value: String(kpis.noActivityCount), sub: "No update in 14+ days", accent: "#94A3B8", numColor: "#94A3B8" },
     { label: "Leads — No Status Update", value: String(kpis.noStatusUpdateCount), sub: "Stage unchanged 7+ days", accent: "#94A3B8", numColor: "#94A3B8" },
     { label: "Missed Follow-ups", value: String(kpis.missedFollowUpsCount), sub: "Action required", accent: "#DC2626", numColor: "#DC2626" },
@@ -395,20 +377,11 @@ function KPISection({ kpis }: { kpis: NonNullable<ReturnType<typeof useDashboard
 
   return (
     <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
-      {cards.map(({ label, value, sub, accent, numColor, ring }) => (
+      {cards.map(({ label, value, sub, accent, numColor }) => (
         <Card key={label} accentColor={accent} style={{ padding: "16px 20px" }}>
           <div style={{ fontSize: 12, fontWeight: 500, color: "#6B7280", marginBottom: 8 }}>{label}</div>
-          {ring !== undefined ? (
-            <div className="flex items-center gap-3">
-              <WinRateRing pct={ring} />
-              <div style={{ fontSize: 12, color: "#6B7280" }}>{sub}</div>
-            </div>
-          ) : (
-            <>
-              <div style={{ fontSize: 32, fontWeight: 700, color: numColor, lineHeight: 1.1, marginBottom: 4 }}>{value}</div>
-              <div style={{ fontSize: 12, color: "#9CA3AF" }}>{sub}</div>
-            </>
-          )}
+          <div style={{ fontSize: 32, fontWeight: 700, color: numColor, lineHeight: 1.1, marginBottom: 4 }}>{value}</div>
+          <div style={{ fontSize: 12, color: "#9CA3AF" }}>{sub}</div>
         </Card>
       ))}
     </div>
@@ -426,16 +399,15 @@ function PipelineHealthCard({
   totalLeads: number;
   overdueCount: number;
 }) {
-  const { stages: stageColors } = usePipelineStages();
+  const { stages: stagesColors } = usePipelineStages();
   const maxDays = Math.max(1, ...stages.map((s) => s.avgDays));
-
   return (
     <Card style={{ padding: "20px 24px" }}>
       <div className="flex items-center justify-between mb-5">
         <h3 style={{ fontSize: 15, fontWeight: 600, color: "#111111" }}>Pipeline Health</h3>
         <div
           className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg"
-          style={{ background: "#FEF2F2", border: "1px solid #FCA5A5" }}
+          style={{ background: "#FEE2E2", border: "1px solid #FCA5A5" }}
         >
           <span style={{ fontSize: 18, fontWeight: 700, color: "#DC2626" }}>{overdueCount}</span>
           <span style={{ fontSize: 11, color: "#DC2626", fontWeight: 500 }}>overdue leads</span>
@@ -448,12 +420,12 @@ function PipelineHealthCard({
           {totalLeads} total leads — by pipeline stage
         </div>
         <div className="flex rounded-lg overflow-hidden" style={{ height: 28 }}>
-          {stages.map(({ stage, pct }) => (
+          {stages.map(({ stage, count, pct }) => (
             <div
               key={stage}
-              title={`${stage}: ${pct}%`}
+              title={`${stage}: ${count} leads`}
               className="transition-opacity hover:opacity-80"
-              style={{ width: `${pct}%`, background: stageColor(stageColors, stage), minWidth: pct > 0 ? 2 : 0 }}
+              style={{ width: `${pct}%`, background: stageColor(stagesColors, stage), minWidth: pct > 0 ? 2 : 0 }}
             />
           ))}
         </div>
@@ -462,11 +434,11 @@ function PipelineHealthCard({
         <div className="flex flex-wrap gap-x-4 gap-y-2 mt-4">
           {stages.map(({ stage, count }) => (
             <div key={stage} className="flex items-center gap-1.5">
-              <div className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: stageColor(stageColors, stage) }} />
+              <div className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: stageColor(stagesColors, stage) }} />
               <span style={{ fontSize: 11, color: "#6B7280" }}>{stage}</span>
               <span
                 className="px-1.5 py-0.5 rounded-full text-white"
-                style={{ fontSize: 10, fontWeight: 600, background: stageColor(stageColors, stage) }}
+                style={{ fontSize: 10, fontWeight: 600, background: stageColor(stagesColors, stage) }}
               >
                 {count}
               </span>
@@ -485,7 +457,7 @@ function PipelineHealthCard({
               <div className="flex-1 h-1.5 rounded-full" style={{ background: "#F3F4F6" }}>
                 <div
                   className="h-full rounded-full transition-all"
-                  style={{ width: `${(avgDays / maxDays) * 100}%`, background: stageColor(stageColors, stage) }}
+                  style={{ width: `${(avgDays / maxDays) * 100}%`, background: stageColor(stagesColors, stage) }}
                 />
               </div>
               <div style={{ fontSize: 12, fontWeight: 500, color: "#111111", width: 40, textAlign: "right" }}>{avgDays}d</div>
@@ -499,7 +471,7 @@ function PipelineHealthCard({
 
 // ─── Section 4: Team activity ──────────────────────────────────────────────────
 
-const AVATAR_COLORS = ["#2FBEB3", "#6366F1", "#F59E0B", "#16A34A", "#F97316"];
+const AVATAR_COLORS = ["#2FBEB3", "#6366F1", "#F59E0B", "#16A34A", "#3B82F6"];
 
 function TeamActivityCard({ team }: { team: DashboardTeamMember[] }) {
   return (
@@ -511,7 +483,7 @@ function TeamActivityCard({ team }: { team: DashboardTeamMember[] }) {
       <table className="w-full" style={{ borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ background: "#FAFAFA" }}>
-            {["Salesperson", "Calls Today", "Calls This Week", "Leads Updated Today", "Conv. Rate"].map((h) => (
+            {["Salesperson", "Calls Today", "Calls This Week", "Leads Updated Today"].map((h) => (
               <th key={h}
                 className={h === "Leads Updated Today" ? "text-center px-6" : "text-left px-6"}
                 style={{ height: 40, fontSize: 11, fontWeight: 600, color: "#6B7280", letterSpacing: "0.04em", borderBottom: "1px solid #E5E7EB" }}>
@@ -521,7 +493,7 @@ function TeamActivityCard({ team }: { team: DashboardTeamMember[] }) {
           </tr>
         </thead>
         <tbody>
-          {team.map(({ id, initials, name, callsToday, callsWeek, updatedToday, convRate }, i) => (
+          {team.map(({ id, initials, name, callsToday, callsWeek, updatedToday }, i) => (
             <tr
               key={id}
               style={{ borderBottom: "1px solid #F3F4F6", height: 48 }}
@@ -542,14 +514,6 @@ function TeamActivityCard({ team }: { team: DashboardTeamMember[] }) {
               <td className="px-6" style={{ fontSize: 13, color: "#111111", fontWeight: 600 }}>{callsToday}</td>
               <td className="px-6" style={{ fontSize: 13, color: "#111111" }}>{callsWeek}</td>
               <td className="px-6 text-center" style={{ fontSize: 13, color: "#111111", fontWeight: 600 }}>{updatedToday}</td>
-              <td className="px-6">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex-1 h-1.5 rounded-full" style={{ background: "#E5E7EB", maxWidth: 80 }}>
-                    <div className="h-full rounded-full" style={{ width: `${convRate}%`, background: "#2FBEB3" }} />
-                  </div>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: "#0E7A70" }}>{convRate}%</span>
-                </div>
-              </td>
             </tr>
           ))}
         </tbody>
@@ -597,7 +561,7 @@ function LostReasonCard({ reasons }: { reasons: DashboardLostReason[] }) {
             <div style={{ fontSize: 11, fontWeight: 600, color: "#9CA3AF", marginBottom: 8 }}>TOP REASON</div>
             <div style={{ fontSize: 14, fontWeight: 500, color: "#57534E" }}>{top.reason}</div>
             <div style={{ fontSize: 12, color: "#9CA3AF" }}>
-              {top.count} leads ({total > 0 ? Math.round((top.count / total) * 100) : 0}% of closed-lost)
+              {top.count} leads
             </div>
           </div>
         )}

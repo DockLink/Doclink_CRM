@@ -543,7 +543,7 @@ function UsersFrame() {
 
 type Stage = PipelineStage;
 
-const DEFAULT_STAGE_COLOR = "#2FBEB3";
+const DEFAULT_STAGE_COLOR = "#94A3B8";
 
 interface StageDraft { name: string; color: string }
 

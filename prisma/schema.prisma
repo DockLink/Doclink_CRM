@@ -27,6 +27,11 @@ enum Priority {
   cold
 }
 
+enum FollowUpKind {
+  general
+  proposal
+}
+
 enum CustomFieldType {
   TEXT
   NUMBER
@@ -125,6 +130,8 @@ model User {
   assignedLeads         Lead[]                   @relation("AssignedLeads")
   createdLeads          Lead[]                   @relation("CreatedLeads")
   loggedCalls           Activity[]
+  stageChanges          LeadStageHistory[]       @relation("StageHistoryActor")
+  followUpsCreated      LeadFollowUp[]           @relation("FollowUpCreator")
   createdInvoiceClients InvoiceClient[]          @relation("CreatedInvoiceClients")
   createdInvoices       Invoice[]                @relation("CreatedInvoices")
   invoicePayments       InvoicePayment[]
@@ -168,7 +175,9 @@ model PipelineStage {
   isActive  Boolean @default(true) @map("is_active")
   isDefault Boolean @default(false) @map("is_default")
 
-  leads Lead[]
+  leads            Lead[]
+  stageHistoryFrom LeadStageHistory[] @relation("StageHistoryFrom")
+  stageHistoryTo   LeadStageHistory[] @relation("StageHistoryTo")
 
   @@map("pipeline_stages")
 }
@@ -221,6 +230,8 @@ model Lead {
   creator           User?                  @relation("CreatedLeads", fields: [createdBy], references: [id])
   source            LeadSource?            @relation(fields: [sourceId], references: [id])
   activities        Activity[]
+  stageHistory      LeadStageHistory[]
+  followUps         LeadFollowUp[]
   customFieldValues LeadCustomFieldValue[]
 
   @@index([stageId])
@@ -229,6 +240,9 @@ model Lead {
   @@index([assigneeId, createdAt])
   @@index([followUpDate])
   @@index([followUpDate, stageId])
+  @@index([niche])
+  @@index([priority])
+  @@index([proposalSentDate])
   @@map("leads")
 }
 
@@ -250,7 +264,52 @@ model Activity {
 
   @@index([leadId])
   @@index([createdAt, loggedBy])
+  @@index([outcome, createdAt])
   @@map("activities")
+}
+
+// ─────────────────────────────────────────────
+// Lead stage history (Reports RPT — period stage movement)
+// ─────────────────────────────────────────────
+
+model LeadStageHistory {
+  id          String   @id @default(uuid()) @db.Uuid
+  leadId      String   @map("lead_id") @db.Uuid
+  fromStageId String?  @map("from_stage_id") @db.Uuid
+  toStageId   String   @map("to_stage_id") @db.Uuid
+  changedBy   String   @map("changed_by") @db.Uuid
+  changedAt   DateTime @default(now()) @map("changed_at")
+
+  lead      Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fromStage PipelineStage? @relation("StageHistoryFrom", fields: [fromStageId], references: [id])
+  toStage   PipelineStage  @relation("StageHistoryTo", fields: [toStageId], references: [id])
+  actor     User           @relation("StageHistoryActor", fields: [changedBy], references: [id])
+
+  @@index([changedAt])
+  @@index([toStageId, changedAt])
+  @@index([leadId, changedAt])
+  @@map("lead_stage_history")
+}
+
+// ─────────────────────────────────────────────
+// Lead follow-up history (Reports RPT — due/completed/missed)
+// ─────────────────────────────────────────────
+
+model LeadFollowUp {
+  id           String       @id @default(uuid()) @db.Uuid
+  leadId       String       @map("lead_id") @db.Uuid
+  scheduledFor DateTime     @map("scheduled_for")
+  kind         FollowUpKind @default(general)
+  createdBy    String       @map("created_by") @db.Uuid
+  createdAt    DateTime     @default(now()) @map("created_at")
+  completedAt  DateTime?    @map("completed_at")
+
+  lead    Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  creator User @relation("FollowUpCreator", fields: [createdBy], references: [id])
+
+  @@index([scheduledFor])
+  @@index([leadId, scheduledFor])
+  @@map("lead_followups")
 }
 
 // ─────────────────────────────────────────────

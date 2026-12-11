@@ -4,6 +4,7 @@ import { leadAccessWhere, requireProfile } from "@/lib/api-auth";
 import { formatMonthlyRevenue, parseMonthlyRevenue, parseYesNo } from "@/lib/lead-custom-fields";
 import { formatFollowUpScheduleNote, formatProposalSentNote } from "@/lib/lead-ui";
 import { ensureStandardCustomFields, standardFieldKey } from "@/lib/standard-custom-fields";
+import { completeOpenFollowUps, scheduleFollowUp } from "@/lib/lead-history";
 
 const fieldTypes = {
   TEXT: "text",
@@ -350,6 +351,13 @@ export async function PATCH(
             logger: { select: { name: true } },
           },
         });
+        await scheduleFollowUp(tx, {
+          leadId: id,
+          kind: "general",
+          dateStr,
+          timeStr,
+          createdBy: profile.id,
+        });
         await tx.lead.update({ where: { id }, data: { lastActivityAt: saved.createdAt } });
         scheduledFollowUp = {
           id: saved.id,
@@ -358,6 +366,8 @@ export async function PATCH(
           loggedBy: saved.logger.name,
           createdAt: saved.createdAt,
         };
+      } else if (!dateStr && !timeStr) {
+        await completeOpenFollowUps(tx, { leadId: id, kind: "general" });
       }
     }
 
@@ -410,6 +420,13 @@ export async function PATCH(
             logger: { select: { name: true } },
           },
         });
+        await scheduleFollowUp(tx, {
+          leadId: id,
+          kind: "proposal",
+          dateStr,
+          timeStr,
+          createdBy: profile.id,
+        });
         await tx.lead.update({ where: { id }, data: { lastActivityAt: saved.createdAt } });
         scheduledFollowUp = {
           id: saved.id,
@@ -418,6 +435,8 @@ export async function PATCH(
           loggedBy: saved.logger.name,
           createdAt: saved.createdAt,
         };
+      } else if (!dateStr && !timeStr) {
+        await completeOpenFollowUps(tx, { leadId: id, kind: "proposal" });
       }
     }
 

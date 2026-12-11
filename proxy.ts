@@ -38,9 +38,38 @@ async function getRole(
   return roleFromValue(user.app_metadata?.role);
 }
 
+async function getReportsAccessStatus(
+  supabase: ReturnType<typeof createServerClient>,
+  user: { id: string; app_metadata?: Record<string, unknown> },
+): Promise<401 | 403 | null> {
+  const { data: profile, error } = await supabase
+    .from("users")
+    .select("role,is_active")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (!error && profile) {
+    if (!profile.is_active) return 401;
+    return roleFromValue(profile.role) ? null : 403;
+  }
+
+  const metadataRole = user.app_metadata?.role;
+  if (roleFromValue(metadataRole)) return null;
+  return typeof metadataRole === "string" ? 403 : 401;
+}
+
 function clearSessionCookies(response: NextResponse) {
   response.cookies.set(SESSION_STARTED_COOKIE, "", { path: "/", maxAge: 0 });
   response.cookies.set(`${SESSION_STARTED_COOKIE}_client`, "", { path: "/", maxAge: 0 });
+}
+
+function reportsAccessDenied(response: NextResponse, status: 401 | 403) {
+  const denied = NextResponse.json(
+    { error: status === 401 ? "Unauthorized" : "Forbidden" },
+    { status },
+  );
+  response.cookies.getAll().forEach((cookie) => denied.cookies.set(cookie));
+  return denied;
 }
 
 export async function proxy(request: NextRequest) {
@@ -66,6 +95,8 @@ export async function proxy(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser();
   const isPublicPath = publicPaths.some((path) => request.nextUrl.pathname.startsWith(path));
+  const isReportsPage =
+    request.nextUrl.pathname === "/reports" || request.nextUrl.pathname.startsWith("/reports/");
 
   if (user) {
     const startedRaw = request.cookies.get(SESSION_STARTED_COOKIE)?.value;
@@ -98,6 +129,12 @@ export async function proxy(request: NextRequest) {
       clearSessionCookies(redirect);
       return redirect;
     }
+  }
+
+  if (isReportsPage) {
+    if (!user) return reportsAccessDenied(response, 401);
+    const accessStatus = await getReportsAccessStatus(supabase, user);
+    if (accessStatus) return reportsAccessDenied(response, accessStatus);
   }
 
   if (!user && !isPublicPath) {

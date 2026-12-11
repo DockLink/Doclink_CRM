@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { priorityForStage } from "@/lib/lead-ui";
 import { formatMonthlyRevenue, parseMonthlyRevenue, parseYesNo } from "@/lib/lead-custom-fields";
 import { ensureStandardCustomFields } from "@/lib/standard-custom-fields";
+import { recordStageChanges } from "@/lib/lead-history";
 
 type ImportRow = Record<string, unknown>;
 type Mapping = { sourceHeader: string; targetField: string };
@@ -197,10 +198,22 @@ export async function POST(request: Request) {
     }
 
     if (leadData.length > 0) {
-      await prisma.$transaction([
-        prisma.lead.createMany({ data: leadData }),
-        ...(customFieldData.length > 0 ? [prisma.leadCustomFieldValue.createMany({ data: customFieldData })] : []),
-      ]);
+      await prisma.$transaction(async (tx) => {
+        await tx.lead.createMany({ data: leadData });
+        if (customFieldData.length > 0) {
+          await tx.leadCustomFieldValue.createMany({ data: customFieldData });
+        }
+        await recordStageChanges(
+          tx,
+          leadData.map((lead) => ({
+            leadId: lead.id,
+            fromStageId: null,
+            toStageId: lead.stageId,
+            changedBy: profile.id,
+            changedAt: lead.createdAt,
+          })),
+        );
+      });
     }
 
     return NextResponse.json({ imported: leadData.length, skipped, failedRows });

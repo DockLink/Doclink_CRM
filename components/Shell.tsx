@@ -86,6 +86,14 @@ function CalendarIcon({ active }: { active?: boolean }) {
     </svg>
   );
 }
+function ReportsIcon({ active }: { active?: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ color: active ? "#0E7A70" : "#6B7280" }}>
+      <path d="M3 3v18h18" />
+      <path d="M7 14l4-4 3 3 5-6" />
+    </svg>
+  );
+}
 function InvoiceIcon({ active }: { active?: boolean }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ color: active ? "#0E7A70" : "#6B7280" }}>
@@ -280,6 +288,15 @@ function Sidebar({ role, name, onSignOut }: { role: UserRole; name: string; onSi
           active={page === "followups"}
           href={PAGE_ROUTES.followups}
         />
+
+        {(role === "superadmin" || role === "admin") && (
+          <NavItem
+            label="Reports"
+            icon={<ReportsIcon active={page === "reports"} />}
+            active={page === "reports"}
+            href={PAGE_ROUTES.reports}
+          />
+        )}
 
         {(role === "superadmin" || canAccessInvoices) && (
           <>
