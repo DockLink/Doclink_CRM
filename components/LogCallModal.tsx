@@ -10,6 +10,7 @@ import { ScheduleQuickPicker } from "@/components/ScheduleQuickPicker";
 export type CallOutcome =
   | "answered"
   | "no_answer"
+  | "try_again"
   | "callback_requested"
   | "proposal_discussed"
   | "meeting_set"
@@ -42,6 +43,10 @@ const OUTCOMES: { key: Exclude<Outcome, null>; meta: OutcomeMeta }[] = [
   {
     key: "no_answer",
     meta: { label: "No Answer",         bg: "#D97706", text: "#FFFFFF", border: "#D97706" },
+  },
+  {
+    key: "try_again",
+    meta: { label: "Try Again",         bg: "#EA580C", text: "#FFFFFF", border: "#EA580C" },
   },
   {
     key: "callback_requested",

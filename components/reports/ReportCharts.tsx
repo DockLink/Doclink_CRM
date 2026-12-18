@@ -19,6 +19,7 @@ const COLORS = {
 const OUTCOME_COLORS: Record<string, string> = {
   answered: "#16A34A",
   no_answer: "#D97706",
+  try_again: "#EA580C",
   callback_requested: "#6366F1",
   proposal_discussed: "#6366F1",
   meeting_set: "#F59E0B",

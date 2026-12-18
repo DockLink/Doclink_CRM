@@ -28,6 +28,7 @@ type Tab = "details" | "activity";
 type CallOutcome =
   | "answered"
   | "no_answer"
+  | "try_again"
   | "callback_requested"
   | "proposal_discussed"
   | "proposal_sent"
@@ -123,6 +124,7 @@ const PRIORITY_LABEL: Record<Priority, string> = {
 const OUTCOME_META: Record<CallOutcome, { label: string; bg: string; color: string }> = {
   answered:           { label: "Answered",           bg: "#DCFCE7", color: "#16A34A" },
   no_answer:          { label: "No Answer",           bg: "#FEF3C7", color: "#D97706" },
+  try_again:          { label: "Try Again",           bg: "#FFF7ED", color: "#EA580C" },
   callback_requested: { label: "Callback Requested",  bg: "#EEF2FF", color: "#6366F1" },
   proposal_discussed: { label: "Proposal Discussed",  bg: "#EEF2FF", color: "#6366F1" },
   proposal_sent:      { label: "Proposal Sent",       bg: "#EEF2FF", color: "#6366F1" },

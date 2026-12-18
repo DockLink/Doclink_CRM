@@ -126,6 +126,22 @@ export async function GET(request: Request) {
           stageName: s.stageName,
           count: s.count,
         })),
+        trend: {
+          bucket: summary.trend.bucket,
+          points: summary.trend.points.map((p) => ({
+            key: p.key,
+            label: p.label,
+            answered: p.answered,
+            unanswered: p.unanswered,
+            answerRate: p.answerRate,
+          })),
+        },
+        outcomes: summary.outcomes.map((o) => ({
+          outcome: o.outcome,
+          label: o.label,
+          count: o.count,
+          sharePct: o.sharePct,
+        })),
         groupByLabel,
         hasGroupBy2: Boolean(filters.groupBy2),
       };
