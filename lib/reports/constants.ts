@@ -2,6 +2,7 @@
 export const CALL_OUTCOMES = [
   "answered",
   "no_answer",
+  "try_again",
   "callback_requested",
   "proposal_discussed",
   "meeting_set",
@@ -24,6 +25,7 @@ export const ANSWERED_OUTCOMES = CALL_OUTCOMES.filter((o) => o !== UNANSWERED_OU
 export const OUTCOME_LABELS: Record<string, string> = {
   answered: "Answered",
   no_answer: "No Answer",
+  try_again: "Try Again",
   callback_requested: "Callback Requested",
   proposal_discussed: "Proposal Discussed",
   meeting_set: "Meeting Set",

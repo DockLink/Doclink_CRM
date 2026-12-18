@@ -24,6 +24,7 @@ import { CALL_OUTCOMES, OUTCOME_LABELS, type ReportMetricKey } from "@/lib/repor
 const OUTCOME_ACCENTS: Record<string, string> = {
   answered: "#16A34A",
   no_answer: "#D97706",
+  try_again: "#EA580C",
   callback_requested: "#6366F1",
   proposal_discussed: "#6366F1",
   meeting_set: "#F59E0B",

@@ -121,6 +121,7 @@ const PRIORITY_LABEL: Record<Priority, string> = {
 const OUTCOME_LABEL: Record<string, string> = {
   answered: "Answered",
   no_answer: "No Answer",
+  try_again: "Try Again",
   callback_requested: "Callback Requested",
   proposal_discussed: "Proposal Discussed",
   proposal_sent: "Proposal Sent",

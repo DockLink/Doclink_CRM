@@ -65,14 +65,14 @@ Give the sales team and management a clear picture of calling activity and pipel
 | **Stage** | The lead's current pipeline stage (the 9 defaults plus any the Superadmin adds). |
 | **Niche** | The lead's `niche` field (e.g. Hotel, F&B, Construction). Leads with no niche are shown as **No niche**. |
 | **Call** | One Call Log entry (an `activities` row). |
-| **Call outcome** | The six outcomes currently in the system: Answered, No Answer, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent. |
-| **Answered call** | A call where the lead was reached: Answered, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent. |
+| **Call outcome** | The outcomes currently in the system: Answered, No Answer, Try Again, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent. |
+| **Answered call** | A call where the lead was reached: Answered, Try Again, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent. |
 | **Unanswered call** | A call where the lead was not reached: No Answer. |
 | **Meeting booked** | A lead that moved into the **Meeting Booked** stage, or a call logged with the **Meeting Set** outcome, within the period. Each lead is counted once per period. |
 | **Proposal sent** | A lead whose `proposalSentDate` falls in the period. |
 | **Missed follow-up** | Follow-up date and time passed with no logged activity (FR-104). |
 
-> The "answered / unanswered" grouping is an assumption based on the six current outcomes. See Open Question Q6 to confirm that Portfolio Sent and Callback Requested count as answered.
+> The "answered / unanswered" grouping is based on the current outcomes. Only No Answer counts as unanswered.
 >
 > The SRS lists a *Voicemail Left* outcome, but the system does not currently have it. Reports follow the outcomes in the system. If outcomes are added or renamed later, the outcome breakdown must pick them up automatically.
 
@@ -135,7 +135,7 @@ Give the sales team and management a clear picture of calling activity and pipel
 | Answered calls | Calls with an "answered" outcome (see Section 4) |
 | Unanswered calls | Calls with an "unanswered" outcome |
 | Answer rate | Answered calls ÷ Total calls × 100 |
-| Outcome breakdown | Count for each outcome: Answered, No Answer, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent |
+| Outcome breakdown | Count for each outcome: Answered, No Answer, Try Again, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent |
 | Calls per user | Total calls per assignee / caller (see Q1) |
 
 ### 7.2 Pipeline results
@@ -179,7 +179,7 @@ The Reports page has these parts, top to bottom:
 3. **Comparison:** each card shows the change against the previous period (for example "+12% vs last week"). Previous period means the day before, the previous week, the previous month, or (for a custom range) the same number of days immediately before the start date.
 4. **Breakdown table:** grouped by Niche, Temperature or Stage (Section 6.2) with the metrics from 7.1 and 7.2 as columns.
 5. **Trend chart:** calls answered vs unanswered over the period (by hour for daily; by day for weekly, monthly and custom ranges up to 31 days; by week for longer custom ranges).
-6. **Outcome breakdown:** the six call outcomes (Answered, No Answer, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent) as a bar or donut chart.
+6. **Outcome breakdown:** the call outcomes (Answered, No Answer, Try Again, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent) as a bar or donut chart.
 7. **Weekday comparison (weekly and monthly):** Monday through Friday call volume, answer rate and Meeting Set outcomes, plus follow-ups scheduled, completed and missed by scheduled weekday. Graphs compare weekday call and follow-up activity and clearly identify the busiest and best-performing call days.
 8. **Follow-up and re-engagement section:** Section 9.
 9. **Leads section:** Section 10.
@@ -283,7 +283,7 @@ Structured the same way as the SRS Follow-ups view (Section 8.3), but summarised
 
 | Topic | Decision |
 |---|---|
-| Call outcomes | The system currently has six outcomes: Answered, No Answer, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent. Reports use these. |
+| Call outcomes | The system currently has seven outcomes: Answered, No Answer, Try Again, Callback Requested, Proposal Discussed, Meeting Set, Portfolio Sent. Reports use these. |
 | Custom date range | **Yes.** Included alongside daily, weekly and monthly (RPT-015). |
 
 ### 14.2 Open questions
