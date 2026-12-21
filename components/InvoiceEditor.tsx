@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { notifyCrmDataChanged } from "@/lib/crm-invalidation";
@@ -97,6 +97,20 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <span style={{ fontSize: 12, fontWeight: 600, color: "#6B7280" }}>{label}</span>
       {children}
     </label>
+  );
+}
+
+function filledLineItems(items: Array<{ description: string; qty: number; unitPrice: string }>) {
+  return items.filter((item) => item.description.trim());
+}
+
+function lineItemsKey(items: Array<{ description: string; qty: number; unitPrice: string }>) {
+  return JSON.stringify(
+    filledLineItems(items).map((item) => ({
+      description: item.description.trim(),
+      qty: item.qty,
+      unitPrice: String(Number(item.unitPrice) || 0),
+    })),
   );
 }
 
@@ -343,9 +357,27 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const clearInvoiceDraft = useFormDraft(invoice?.status === "draft" ? draftKey : null, values, {
     isEmpty: () => false,
   });
+  const valuesRef = useRef(values);
+  const invoiceStatusRef = useRef(invoice?.status);
+  const persistedLineItemsKeyRef = useRef("");
+  const initialFilledLineCountRef = useRef(0);
+  const additionalLinesActiveRef = useRef(false);
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const autoSaveInFlightRef = useRef(false);
+  const pendingAutoSaveRef = useRef(false);
+  const saveLockRef = useRef(false);
+  const autoSaveAdditionalLinesRef = useRef<() => Promise<void>>(async () => {});
+  valuesRef.current = values;
+  invoiceStatusRef.current = invoice?.status;
 
   const patchValues = (patch: Partial<InvoiceDraftValues>) => {
     setValues((prev) => ({ ...prev, ...patch }));
+  };
+
+  const rememberPersistedLines = (items: Array<{ description: string; qty: number; unitPrice: string }>) => {
+    persistedLineItemsKeyRef.current = lineItemsKey(items);
+    initialFilledLineCountRef.current = filledLineItems(items).length;
+    additionalLinesActiveRef.current = false;
   };
 
   const applyInvoice = (
@@ -390,6 +422,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
       companyEmail: company.companyEmail ?? "info@doclinkcare.com",
       companyWebsite: company.companyWebsite ?? "doclinkcare.com",
     };
+    rememberPersistedLines(serverValues.lineItems);
     setValues(data.status === "draft" && restoreDraft && restoredDraft ? restoredDraft : serverValues);
   };
 
@@ -453,12 +486,76 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     lineItems: values.lineItems,
   });
 
+  const waitForAutoSave = async () => {
+    while (autoSaveInFlightRef.current) {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+  };
+
+  const autoSaveAdditionalLines = async () => {
+    if (saveLockRef.current || invoiceStatusRef.current !== "draft") return;
+    const current = valuesRef.current;
+    const filled = filledLineItems(current.lineItems);
+    const currentKey = lineItemsKey(current.lineItems);
+    if (filled.length === 0 || currentKey === persistedLineItemsKeyRef.current) return;
+    if (filled.length <= initialFilledLineCountRef.current && !additionalLinesActiveRef.current) return;
+
+    additionalLinesActiveRef.current = true;
+    if (autoSaveInFlightRef.current) {
+      pendingAutoSaveRef.current = true;
+      return;
+    }
+
+    autoSaveInFlightRef.current = true;
+    try {
+      const response = await fetch(`/api/invoices/${invoiceId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lineItems: current.lineItems }),
+      });
+      const result = await response.json() as { invoice?: Invoice; error?: string };
+      if (!response.ok || !result.invoice) throw new Error(result.error ?? "Unable to save invoice.");
+      persistedLineItemsKeyRef.current = currentKey;
+      setInvoice(result.invoice);
+      setError("");
+      notifyCrmDataChanged("invoices", "notifications");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save invoice.");
+    } finally {
+      autoSaveInFlightRef.current = false;
+      if (pendingAutoSaveRef.current) {
+        pendingAutoSaveRef.current = false;
+        void autoSaveAdditionalLinesRef.current();
+      }
+    }
+  };
+  autoSaveAdditionalLinesRef.current = autoSaveAdditionalLines;
+
+  useEffect(() => {
+    if (loading || invoice?.status !== "draft") return;
+    const filledCount = filledLineItems(values.lineItems).length;
+    if (filledCount > initialFilledLineCountRef.current) {
+      additionalLinesActiveRef.current = true;
+    }
+    if (!additionalLinesActiveRef.current) return;
+    if (lineItemsKey(values.lineItems) === persistedLineItemsKeyRef.current) return;
+
+    clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = setTimeout(() => {
+      void autoSaveAdditionalLinesRef.current();
+    }, 400);
+    return () => clearTimeout(autoSaveTimerRef.current);
+  }, [invoice?.status, loading, values.lineItems]);
+
   const saveDraft = async () => {
+    clearTimeout(autoSaveTimerRef.current);
+    saveLockRef.current = true;
     setProcessingAction("save");
     setSaving(true);
     setError("");
     setMessage("");
     try {
+      await waitForAutoSave();
       const discountError = validateDiscountPercent(Number(values.discountPercent));
       if (discountError) throw new Error(discountError);
       const response = await fetch(`/api/invoices/${invoiceId}`, {
@@ -475,16 +572,20 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save invoice.");
     } finally {
+      saveLockRef.current = false;
       setSaving(false);
       setProcessingAction(null);
     }
   };
 
   const issue = async () => {
+    clearTimeout(autoSaveTimerRef.current);
+    saveLockRef.current = true;
     setProcessingAction("issue");
     setSaving(true);
     setError("");
     try {
+      await waitForAutoSave();
       const discountError = validateDiscountPercent(Number(values.discountPercent));
       if (discountError) throw new Error(discountError);
       if (invoice?.status === "draft") {
@@ -509,12 +610,17 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to issue invoice.");
     } finally {
+      saveLockRef.current = false;
       setSaving(false);
       setProcessingAction(null);
     }
   };
 
   const setStatus = async (status: "paid" | "void") => {
+    if (status === "void") {
+      clearTimeout(autoSaveTimerRef.current);
+      saveLockRef.current = true;
+    }
     if (status === "paid") {
       setClickedAction("paid");
       setProcessingAction("paid");
@@ -524,6 +630,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     setSaving(true);
     setError("");
     try {
+      if (status === "void") await waitForAutoSave();
       const response = await fetch(`/api/invoices/${invoiceId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -539,6 +646,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
       setError(err instanceof Error ? err.message : "Unable to update status.");
       setClickedAction(null);
     } finally {
+      if (status === "void") saveLockRef.current = false;
       setSaving(false);
       setProcessingAction(null);
     }
